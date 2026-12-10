@@ -4,7 +4,9 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -129,6 +132,13 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
         if (hasLocationPermission(context)) centerOnLastKnown(context, vm)
     }
 
+    LaunchedEffect(vm.importMessage) {
+        vm.importMessage?.let {
+            snackbar.showSnackbar(it, withDismissAction = true)
+            vm.clearImportMessage()
+        }
+    }
+
     LaunchedEffect(status.running, status.error) {
         fakeStuck = !status.running && RollbackGuard.wasActive(context)
     }
@@ -168,6 +178,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 live = status.current?.let { GeoPoint(it.latitude, it.longitude) },
                 camera = vm.camera,
                 centerOffsetY = centerOffsetY,
+                visibleHeight = (panelTop - searchBottom).coerceAtLeast(0),
                 onTap = vm::onMapTap,
             )
             SearchBar(
@@ -369,11 +380,22 @@ private fun ModeSelector(mode: MockMode, onChange: (MockMode) -> Unit) {
 
 @Composable
 private fun RouteEditor(vm: MainViewModel) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Follow roads", Modifier.weight(1f))
-        Switch(checked = vm.followRoads, onCheckedChange = vm::changeFollowRoads)
+    val context = LocalContext.current
+    val pickGpx = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            vm.importGpx({ context.contentResolver.openInputStream(uri) }, displayName(context, uri))
+        }
     }
-    if (vm.followRoads) {
+    val imported = vm.importedName
+    if (imported != null) {
+        Text("Imported: $imported", style = MaterialTheme.typography.titleSmall)
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Follow roads", Modifier.weight(1f))
+            Switch(checked = vm.followRoads, onCheckedChange = vm::changeFollowRoads)
+        }
+    }
+    if (imported == null && vm.followRoads) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             TravelProfile.entries.forEach { p ->
                 FilterChip(
@@ -384,7 +406,7 @@ private fun RouteEditor(vm: MainViewModel) {
             }
         }
     }
-    if (vm.routing) {
+    if (vm.routing || vm.importing) {
         LinearProgressIndicator(Modifier.fillMaxWidth())
     }
     vm.routingError?.let {
@@ -392,11 +414,18 @@ private fun RouteEditor(vm: MainViewModel) {
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            if (vm.waypoints.isEmpty()) "Tap the map to add stops"
-            else "${vm.waypoints.size} stops · ${formatDistance(vm.pathMeters)}",
+            when {
+                imported != null -> "${vm.path.size} points · ${formatDistance(vm.pathMeters)}"
+                vm.waypoints.isEmpty() -> "Tap the map to add stops"
+                vm.waypoints.size == 1 -> "1 stop"
+                else -> "${vm.waypoints.size} stops · ${formatDistance(vm.pathMeters)}"
+            },
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
+        IconButton(onClick = { pickGpx.launch(arrayOf("*/*")) }, enabled = !vm.importing) {
+            Icon(Icons.Filled.FileOpen, "Import GPX file")
+        }
         IconButton(onClick = vm::undoWaypoint, enabled = vm.waypoints.isNotEmpty()) {
             Icon(Icons.AutoMirrored.Filled.Undo, "Undo last stop")
         }
@@ -475,6 +504,14 @@ private fun SpeedControl(vm: MainViewModel, onSpeedChosen: () -> Unit) {
             }
         }
     }
+}
+
+/** The file's display name without extension, used when a GPX file has no name inside. */
+private fun displayName(context: Context, uri: Uri): String? = try {
+    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+        ?.use { c -> if (c.moveToFirst()) c.getString(0)?.substringBeforeLast('.') else null }
+} catch (_: Exception) {
+    null
 }
 
 internal fun formatDistance(meters: Double): String =

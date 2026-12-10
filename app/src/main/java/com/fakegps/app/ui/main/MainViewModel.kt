@@ -15,7 +15,12 @@ import com.fakegps.app.routing.RoadRouter
 import com.fakegps.app.routing.TravelProfile
 import com.fakegps.app.search.Place
 import com.fakegps.app.search.PlaceSearch
+import com.fakegps.app.importing.GpxParser
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.io.InputStream
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import com.fakegps.app.ui.map.CameraRequest
@@ -52,6 +57,17 @@ class MainViewModel : ViewModel() {
         private set
     private var routingJob: Job? = null
     private var routingRequest = 0
+
+    /**
+     * Name of a route imported as a fixed line (GPX). While set, [path] is that line exactly
+     * and is not re-routed; editing stops is disabled until the import is cleared.
+     */
+    var importedName by mutableStateOf<String?>(null)
+        private set
+    var importing by mutableStateOf(false)
+        private set
+    var importMessage by mutableStateOf<String?>(null)
+        private set
 
     private var centeredOnUser = false
 
@@ -110,6 +126,7 @@ class MainViewModel : ViewModel() {
         when (mode) {
             MockMode.POINT -> selected = point
             MockMode.ROUTE -> {
+                if (importedName != null) return
                 waypoints += point
                 rebuildPath()
             }
@@ -117,6 +134,10 @@ class MainViewModel : ViewModel() {
     }
 
     fun undoWaypoint() {
+        if (importedName != null) {
+            clearRoute()
+            return
+        }
         if (waypoints.isNotEmpty()) {
             waypoints.removeAt(waypoints.lastIndex)
             rebuildPath()
@@ -124,8 +145,51 @@ class MainViewModel : ViewModel() {
     }
 
     fun clearRoute() {
+        importedName = null
         waypoints.clear()
         rebuildPath()
+    }
+
+    /** Reads a GPX file and uses its track as the route, exactly as recorded. */
+    fun importGpx(open: () -> InputStream?, fallbackName: String?) {
+        if (MockState.status.value.running) {
+            importMessage = "Stop the current fake location before importing"
+            return
+        }
+        importing = true
+        importMessage = null
+        viewModelScope.launch {
+            try {
+                val gpx = withContext(Dispatchers.IO) {
+                    (open() ?: throw IOException("Cannot open the file")).use { GpxParser.parse(it) }
+                }
+                loadFixedRoute(gpx.points.map { GeoPoint(it.first, it.second) }, gpx.name ?: fallbackName ?: "GPX route")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                importMessage = "Could not import GPX: ${e.message}"
+            } finally {
+                importing = false
+            }
+        }
+    }
+
+    fun clearImportMessage() {
+        importMessage = null
+    }
+
+    private fun loadFixedRoute(points: List<GeoPoint>, name: String) {
+        routingJob?.cancel()
+        routingRequest++
+        routing = false
+        routingError = null
+        mode = MockMode.ROUTE
+        waypoints.clear()
+        waypoints += points.first()
+        waypoints += points.last()
+        importedName = name
+        path = points
+        camera = CameraRequest(points.first(), 15.0, fit = points)
     }
 
     fun changeFollowRoads(value: Boolean) {
@@ -139,6 +203,7 @@ class MainViewModel : ViewModel() {
     }
 
     private fun rebuildPath() {
+        if (importedName != null) return
         routingJob?.cancel()
         routingError = null
         routingRequest++

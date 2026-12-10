@@ -16,6 +16,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.osmdroid.events.MapEventsReceiver
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory
+import org.osmdroid.util.BoundingBox
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.CustomZoomButtonsController
 import org.osmdroid.views.MapView
@@ -23,8 +24,16 @@ import org.osmdroid.views.overlay.MapEventsOverlay
 import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 
-/** A one-shot request to move the map; a new [id] triggers the animation. */
-data class CameraRequest(val point: GeoPoint, val zoom: Double, val id: Long = System.nanoTime())
+/**
+ * A one-shot request to move the map; a new [id] triggers the animation. With [fit] the map
+ * zooms so all those points are visible instead of using [zoom].
+ */
+data class CameraRequest(
+    val point: GeoPoint,
+    val zoom: Double,
+    val fit: List<GeoPoint>? = null,
+    val id: Long = System.nanoTime(),
+)
 
 /**
  * OpenStreetMap view for Compose.
@@ -44,6 +53,8 @@ fun OsmMap(
     camera: CameraRequest? = null,
     /** Pixels to move the map's centre down (negative: up), e.g. to keep it clear of panels. */
     centerOffsetY: Int = 0,
+    /** Height of the part of the map not covered by panels; used to fit routes. 0 = whole view. */
+    visibleHeight: Int = 0,
     onTap: (GeoPoint) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -77,11 +88,25 @@ fun OsmMap(
     }
 
     val offsetY = rememberUpdatedState(centerOffsetY)
+    val visible = rememberUpdatedState(visibleHeight)
     LaunchedEffect(camera?.id) {
         camera?.let {
             // Applied only when moving on purpose, so panel size changes never shift the map.
             mapView.setMapCenterOffset(0, offsetY.value)
-            mapView.controller.animateTo(it.point, it.zoom, 800L)
+            val fit = it.fit
+            if (fit != null && fit.size >= 2 && mapView.width > 0) {
+                // Fit into the visible gap between the panels, not the whole view.
+                val box = BoundingBox.fromGeoPointsSafe(fit)
+                val margin = (32 * mapView.resources.displayMetrics.density).toInt()
+                val height = (visible.value.takeIf { v -> v > 0 } ?: mapView.height) - 2 * margin
+                val width = mapView.width - 2 * margin
+                val zoom = MapView.getTileSystem()
+                    .getBoundingBoxZoom(box, width.coerceAtLeast(1), height.coerceAtLeast(1))
+                    .coerceIn(3.0, 18.0)
+                mapView.controller.animateTo(box.centerWithDateLine, zoom, 800L)
+            } else {
+                mapView.controller.animateTo(it.point, it.zoom, 800L)
+            }
         }
     }
 
