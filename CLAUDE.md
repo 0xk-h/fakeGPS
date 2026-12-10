@@ -80,6 +80,9 @@ app/src/main/java/com/fakegps/app/
 │   ├── RollbackGuard.kt         SharedPreferences flag for crash recovery
 │   ├── MockState.kt             process-wide StateFlow<MockStatus> (service -> UI)
 │   ├── MockPoint.kt, GeoMath.kt haversine, bearing, interpolation, metre offsets
+├── importing/
+│   ├── GpxParser.kt       SAX parser (trkpt > rtept > wpt), thins to 10,000 points, no XXE
+│   └── GoogleMapsLink.kt  extract/resolve (short links) / parse Google Maps URLs to stops
 ├── routing/RoadRouter.kt  OSRM at routing.openstreetmap.de (car/bike/foot), polyline6 decode
 ├── search/PlaceSearch.kt  Nominatim search + "lat, lon" parsing (no network for coordinates)
 └── ui/
@@ -146,9 +149,21 @@ provider was really removed; never clear it unconditionally.
 - External services (send user data): `routing.openstreetmap.de`, `nominatim.openstreetmap.org`,
   OSM tile servers. Requests use the generic User-Agent `FakeGPS-Android`.
 
+### Imports
+
+- GPX: `MainViewModel.importGpx` -> `loadFixedRoute`; sets `importedName`, which locks the
+  path (no re-routing, map taps ignored) until Clear/Undo. Entry points: the route panel's
+  file button (`OpenDocument("*/*")`, Android labels GPX as octet-stream) and VIEW/SEND
+  intents in `MainActivity`.
+- Google Maps: `MainViewModel.importMapsLink` (search bar, or SEND text/plain from the share
+  sheet). Current share links resolve to `/maps/dir/<names>/data=...!3d<lat>!4d<lon>...!3e<mode>`;
+  older ones use `!1d<lon>!2d<lat>`. Both are parsed in order. `!3e`: 0 car, 1 bike, 2 walk.
+  Google's road line is not in links; routes are re-created with OSRM. The resolved link is
+  logged under tag `MainViewModel`, which helps when Google changes the format.
+- Imports zoom with `CameraRequest(fit = points)`; OsmMap waits two frames so panel
+  resizes from the mode switch are measured first.
+
 ## Possible next work
 
-- Import a route from a Google Maps share link and/or a GPX file (offered to the owner,
-  not yet decided).
 - Saved favourite places and routes.
 - Restore the planned route in the UI after activity recreation while a route is running.

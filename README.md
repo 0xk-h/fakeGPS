@@ -15,6 +15,13 @@ fused provider receive the fake position.
   - Speed slider with Walk / Cycle / Car / Highway presets, changeable during the trip.
   - Round trip: turns around at each end and repeats, without teleporting.
   - Pause / resume from the app or the notification, with a progress bar.
+- **Import a GPX file**: the route button opens any `.gpx` (from Strava, Komoot, OsmAnd,
+  gpx.studio, …), or open/share a GPX file into FakeGPS. The track is followed exactly as
+  recorded, at your chosen speed, and ends as a fixed point at its last point.
+- **Import from Google Maps**: in Google Maps tap Share on directions or a place and pick
+  FakeGPS, or paste the link into the search bar. Stops and the travel mode (car, bike,
+  walk) come from the link; the road line is re-created with the free router, so it can
+  differ slightly from Google's on some streets. A place becomes a single point.
 - **Search** place names (Nominatim) or type coordinates like `12.9716, 77.5946`.
 - **Safe rollback**: Stop hands location back to the real GPS straight away.
 
@@ -63,12 +70,19 @@ Requires JDK 17 and the Android SDK (Android Studio Koala or newer works).
 Every push to `main` is built by GitHub Actions; the debug APK is attached to each run
 as the `FakeGPS-debug-apk` artifact.
 
+## Cost
+
+Everything is free: no API keys, accounts or paid services. GPX files are read on the phone.
+Google Maps links are read from the link itself (no Google API); routing, place search and
+map tiles use free OpenStreetMap services.
+
 ## Limits
 
 - Android flags mock fixes (`Location.isMock()`), so apps that check for mock locations
   can still detect them. FakeGPS does not try to hide this.
 - Road routing and place search send the chosen points or search text to
-  `routing.openstreetmap.de` and `nominatim.openstreetmap.org`. Turn off *Follow roads*
+  `routing.openstreetmap.de` and `nominatim.openstreetmap.org`; importing a short Google
+  Maps link contacts `maps.app.goo.gl` once to expand it. Turn off *Follow roads*
   and type coordinates to stay offline (map tiles still download from OpenStreetMap).
 - Minimum Android 8.0 (API 26).
 
@@ -78,6 +92,7 @@ as the `FakeGPS-debug-apk` artifact.
 app/src/main/java/com/fakegps/app/
 ├── mock/       MockLocationProvider (test providers + fused), MockLocationService,
 │               RouteSimulator, RollbackGuard, GeoMath, MockState
+├── importing/  GpxParser, GoogleMapsLink (share links -> stops, travel mode)
 ├── routing/    RoadRouter (OSRM)
 ├── search/     PlaceSearch (Nominatim + coordinate parsing)
 └── ui/         Compose screens, osmdroid map wrapper, theme
