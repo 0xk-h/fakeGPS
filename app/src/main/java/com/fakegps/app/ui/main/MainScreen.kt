@@ -186,7 +186,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 onQueryChange = { vm.searchQuery = it },
                 onSearch = vm::search,
                 results = vm.searchResults,
-                searching = vm.searching,
+                searching = vm.searching || vm.importing,
                 error = vm.searchError,
                 onPick = vm::pickPlace,
                 onClear = vm::clearSearch,

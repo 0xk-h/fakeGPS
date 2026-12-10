@@ -33,8 +33,14 @@ class MainActivity : ComponentActivity() {
         handleIncoming(intent)
     }
 
-    /** A GPX file opened or shared from another app. */
+    /** A GPX file opened or shared from another app, or a link shared from Google Maps. */
     private fun handleIncoming(intent: Intent?) {
+        val sharedText = intent?.takeIf { it.action == Intent.ACTION_SEND }
+            ?.getStringExtra(Intent.EXTRA_TEXT)
+        if (sharedText != null) {
+            vm.importMapsLink(sharedText)
+            return
+        }
         val uri: Uri? = when (intent?.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> if (Build.VERSION.SDK_INT >= 33) {

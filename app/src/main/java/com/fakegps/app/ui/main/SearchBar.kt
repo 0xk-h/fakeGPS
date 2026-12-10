@@ -49,7 +49,7 @@ fun SearchBar(
                 value = query,
                 onValueChange = onQueryChange,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("Search place or enter lat, lon") },
+                placeholder = { Text("Search, lat, lon, or Google Maps link") },
                 leadingIcon = { Icon(Icons.Filled.Search, null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {

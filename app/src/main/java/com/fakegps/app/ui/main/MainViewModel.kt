@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fakegps.app.mock.GeoMath
@@ -15,7 +16,10 @@ import com.fakegps.app.routing.RoadRouter
 import com.fakegps.app.routing.TravelProfile
 import com.fakegps.app.search.Place
 import com.fakegps.app.search.PlaceSearch
+import com.fakegps.app.importing.GoogleMapsLink
 import com.fakegps.app.importing.GpxParser
+import com.fakegps.app.importing.LinkStop
+import com.fakegps.app.importing.MapsLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -80,8 +84,16 @@ class MainViewModel : ViewModel() {
         private set
     private var searchJob: Job? = null
 
+    /** The phone's last real position, used for "Your location" stops in Google Maps links. */
+    private var lastRealLocation: GeoPoint? = null
+
     fun search() {
         val query = searchQuery
+        if (GoogleMapsLink.extractUrl(query) != null) {
+            importMapsLink(query)
+            clearSearch()
+            return
+        }
         searchJob?.cancel()
         searchError = null
         searching = true
@@ -174,6 +186,71 @@ class MainViewModel : ViewModel() {
         }
     }
 
+    /**
+     * Imports a Google Maps link (or shared text containing one): directions become a route
+     * re-created along roads with the link's travel mode, a place becomes a single point.
+     */
+    fun importMapsLink(text: String) {
+        if (MockState.status.value.running) {
+            importMessage = "Stop the current fake location before importing"
+            return
+        }
+        val url = GoogleMapsLink.extractUrl(text)
+        if (url == null) {
+            importMessage = "No Google Maps link found"
+            return
+        }
+        importing = true
+        importMessage = null
+        viewModelScope.launch {
+            try {
+                val full = if (GoogleMapsLink.isShortLink(url)) GoogleMapsLink.resolve(url) else url
+                Log.i(TAG, "Google Maps link $url -> $full")
+                when (val link = GoogleMapsLink.parse(full)
+                    ?: throw IOException("This Google Maps link has no place or directions")) {
+                    is MapsLink.Point -> {
+                        val point = locate(link.stop)
+                        mode = MockMode.POINT
+                        selected = point
+                        moveCamera(point, 16.0)
+                        importMessage = "Imported place from Google Maps"
+                    }
+                    is MapsLink.Route -> {
+                        val stops = link.stops.map { locate(it) }
+                        importedName = null
+                        mode = MockMode.ROUTE
+                        link.profile?.let { profile = it }
+                        followRoads = true
+                        waypoints.clear()
+                        waypoints += stops
+                        rebuildPath()
+                        camera = CameraRequest(stops.first(), 15.0, fit = stops)
+                        importMessage = "Imported ${stops.size} stops from Google Maps" +
+                            (link.profile?.let { " (${it.label.lowercase()})" } ?: "")
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                importMessage = "Could not import the link: ${e.message}"
+            } finally {
+                importing = false
+            }
+        }
+    }
+
+    /** Coordinates for a link stop: from the link, else by name lookup, else "Your location". */
+    private suspend fun locate(stop: LinkStop): GeoPoint {
+        if (stop.hasCoordinates) return GeoPoint(stop.latitude!!, stop.longitude!!)
+        if (stop.isMyLocation) {
+            return lastRealLocation
+                ?: throw IOException("the route starts at \"Your location\", which is not known yet")
+        }
+        val place = PlaceSearch.search(stop.name!!).firstOrNull()
+            ?: throw IOException("could not find \"${stop.name}\"")
+        return GeoPoint(place.latitude, place.longitude)
+    }
+
     fun clearImportMessage() {
         importMessage = null
     }
@@ -240,9 +317,14 @@ class MainViewModel : ViewModel() {
 
     /** Centers on the user's real position once, the first time it is known. */
     fun centerOnUserOnce(point: GeoPoint) {
+        lastRealLocation = point
         if (centeredOnUser) return
         centeredOnUser = true
         moveCamera(point)
+    }
+
+    private companion object {
+        const val TAG = "MainViewModel"
     }
 
     private fun lengthOf(points: List<GeoPoint>): Double =
