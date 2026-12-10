@@ -7,8 +7,14 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.fakegps.app.mock.GeoMath
 import com.fakegps.app.mock.MockMode
+import com.fakegps.app.routing.RoadRouter
+import com.fakegps.app.routing.TravelProfile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import com.fakegps.app.ui.map.CameraRequest
 import org.osmdroid.util.GeoPoint
 
@@ -23,7 +29,7 @@ class MainViewModel : ViewModel() {
     /** Stops the user placed, in travel order. */
     val waypoints = mutableStateListOf<GeoPoint>()
 
-    /** The line that will be travelled: straight segments between the stops. */
+    /** The line that will be travelled: road geometry, or straight segments between stops. */
     var path by mutableStateOf<List<GeoPoint>>(emptyList())
         private set
 
@@ -32,6 +38,17 @@ class MainViewModel : ViewModel() {
     /** Travel speed for routes, in km/h. */
     var speedKmh by mutableFloatStateOf(40f)
     var roundTrip by mutableStateOf(false)
+
+    var followRoads by mutableStateOf(true)
+        private set
+    var profile by mutableStateOf(TravelProfile.CAR)
+        private set
+    var routing by mutableStateOf(false)
+        private set
+    var routingError by mutableStateOf<String?>(null)
+        private set
+    private var routingJob: Job? = null
+    private var routingRequest = 0
 
     private var centeredOnUser = false
 
@@ -61,8 +78,45 @@ class MainViewModel : ViewModel() {
         rebuildPath()
     }
 
+    fun changeFollowRoads(value: Boolean) {
+        followRoads = value
+        rebuildPath()
+    }
+
+    fun changeProfile(value: TravelProfile) {
+        profile = value
+        rebuildPath()
+    }
+
     private fun rebuildPath() {
-        path = waypoints.toList()
+        routingJob?.cancel()
+        routingError = null
+        routingRequest++
+        val stops = waypoints.toList()
+        // Show straight lines at once; road geometry replaces them when it arrives.
+        path = stops
+        if (!followRoads || stops.size < 2) {
+            routing = false
+            return
+        }
+        routing = true
+        val request = ++routingRequest
+        val travelProfile = profile
+        routingJob = viewModelScope.launch {
+            try {
+                val road = RoadRouter.route(stops.map { it.latitude to it.longitude }, travelProfile)
+                if (request == routingRequest) path = road.map { GeoPoint(it.first, it.second) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (request == routingRequest) {
+                    routingError = "Road route unavailable, using straight lines (${e.message})"
+                }
+            } finally {
+                // Only the newest request may clear the spinner.
+                if (request == routingRequest) routing = false
+            }
+        }
     }
 
     fun moveCamera(point: GeoPoint, zoom: Double = 15.0) {

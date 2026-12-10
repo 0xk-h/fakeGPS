@@ -65,6 +65,7 @@ import com.fakegps.app.mock.MockLocationService
 import com.fakegps.app.mock.MockMode
 import com.fakegps.app.mock.MockState
 import com.fakegps.app.mock.MockStatus
+import com.fakegps.app.routing.TravelProfile
 import com.fakegps.app.ui.map.OsmMap
 import com.google.android.gms.location.LocationServices
 import org.osmdroid.util.GeoPoint
@@ -248,7 +249,7 @@ private fun ControlPanel(
                 } else {
                     val ready = when (vm.mode) {
                         MockMode.POINT -> vm.selected != null
-                        MockMode.ROUTE -> vm.path.size >= 2
+                        MockMode.ROUTE -> vm.path.size >= 2 && !vm.routing
                     }
                     Button(onClick = onStart, enabled = ready) {
                         Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
@@ -278,6 +279,27 @@ private fun ModeSelector(mode: MockMode, onChange: (MockMode) -> Unit) {
 
 @Composable
 private fun RouteEditor(vm: MainViewModel) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Follow roads", Modifier.weight(1f))
+        Switch(checked = vm.followRoads, onCheckedChange = vm::changeFollowRoads)
+    }
+    if (vm.followRoads) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TravelProfile.entries.forEach { p ->
+                FilterChip(
+                    selected = vm.profile == p,
+                    onClick = { vm.changeProfile(p) },
+                    label = { Text(p.label) },
+                )
+            }
+        }
+    }
+    if (vm.routing) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+    vm.routingError?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             if (vm.waypoints.isEmpty()) "Tap the map to add stops"
