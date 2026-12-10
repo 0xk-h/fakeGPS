@@ -42,6 +42,8 @@ fun OsmMap(
     path: List<GeoPoint> = emptyList(),
     live: GeoPoint? = null,
     camera: CameraRequest? = null,
+    /** Pixels to move the map's centre down (negative: up), e.g. to keep it clear of panels. */
+    centerOffsetY: Int = 0,
     onTap: (GeoPoint) -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -74,8 +76,13 @@ fun OsmMap(
         }
     }
 
+    val offsetY = rememberUpdatedState(centerOffsetY)
     LaunchedEffect(camera?.id) {
-        camera?.let { mapView.controller.animateTo(it.point, it.zoom, 800L) }
+        camera?.let {
+            // Applied only when moving on purpose, so panel size changes never shift the map.
+            mapView.setMapCenterOffset(0, offsetY.value)
+            mapView.controller.animateTo(it.point, it.zoom, 800L)
+        }
     }
 
     AndroidView(

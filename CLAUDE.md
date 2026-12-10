@@ -133,6 +133,9 @@ provider was really removed; never clear it unconditionally.
   request updates `path`/`routing`. Straight lines show at once as a fallback.
 - osmdroid must be configured (user agent, cache under `cacheDir`) in `FakeGpsApp`
   before any `MapView` exists.
+- Camera moves are centred in the visible gap between the search bar and the panel via
+  `MapView.setMapCenterOffset`, set only when a `CameraRequest` runs so panel resizes
+  never shift the map.
 - Snackbars sit under the search bar on purpose: at the bottom they covered Start/Stop and
   swallowed taps.
 - Never pass text containing a literal `%` through `String.format`/`.format()`; use string

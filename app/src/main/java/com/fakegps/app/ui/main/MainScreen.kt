@@ -52,12 +52,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -143,8 +146,20 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     // While running, draw what is being faked even if the planner tab was switched before.
     val shownMode = if (status.running) status.mode else vm.mode
 
+    // Visible map area between the search bar and the bottom panel, in root pixels.
+    var mapHeight by remember { mutableIntStateOf(0) }
+    var searchBottom by remember { mutableIntStateOf(0) }
+    var panelTop by remember { mutableIntStateOf(0) }
+    val centerOffsetY = if (mapHeight > 0 && panelTop > searchBottom) {
+        (searchBottom + panelTop) / 2 - mapHeight / 2
+    } else 0
+
     Scaffold { _ ->
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { mapHeight = it.size.height },
+        ) {
             OsmMap(
                 modifier = Modifier.fillMaxSize(),
                 selected = if (shownMode == MockMode.POINT) vm.selected else null,
@@ -152,6 +167,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 path = if (shownMode == MockMode.ROUTE) vm.path else emptyList(),
                 live = status.current?.let { GeoPoint(it.latitude, it.longitude) },
                 camera = vm.camera,
+                centerOffsetY = centerOffsetY,
                 onTap = vm::onMapTap,
             )
             SearchBar(
@@ -166,7 +182,8 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(12.dp),
+                    .padding(12.dp)
+                    .onGloballyPositioned { searchBottom = it.boundsInRoot().bottom.toInt() },
             )
             // Messages sit under the search bar so they never cover the Start/Stop buttons.
             SnackbarHost(
@@ -220,7 +237,8 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(12.dp),
+                    .padding(12.dp)
+                    .onGloballyPositioned { panelTop = it.boundsInRoot().top.toInt() },
             )
         }
     }
