@@ -32,17 +32,37 @@ Room, no networking library: HTTP uses `HttpURLConnection` + `org.json`.
 
 ## Build and verify
 
+The owner's Mac (Apple M5 Pro, 24 GB) has JDK 17 and the Android SDK installed:
+
 ```sh
-./gradlew testDebugUnitTest   # JVM unit tests (mock/, routing/, search/)
-./gradlew assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17 ANDROID_HOME=~/Library/Android/sdk
+export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
+./gradlew testDebugUnitTest                                       # JVM unit tests
+./gradlew assembleDebug                                           # debug APK
+ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest  # device tests on one emulator
 ```
 
-The owner's Mac has **no JDK or Android SDK installed**, so local Gradle builds fail.
-GitHub Actions (`.github/workflows/android.yml`) runs both tasks on every push to `main`
-and uploads the APK as the `FakeGPS-debug-apk` artifact. To verify a change: push,
-then `gh run watch <id> --exit-status` (get the id with `gh run list -L 1`). If CI fails,
-fix it in a follow-up `fix:` commit. Nothing has been tested on a real device yet;
-say so when reporting results.
+Two identical emulators exist: `FakeGPS_Test_1` and `FakeGPS_Test_2` (Pixel 6, Android 14
+Google APIs arm64, 3 GB RAM, 4 cores, host GPU). Running both uses about 8 GB and the Mac
+stays responsive. Start one with
+`emulator -avd FakeGPS_Test_1 -port 5554 -no-boot-anim -no-audio -no-snapshot-save &`
+(use `-port 5556` for the second). Test on `emulator-5554`; set `ANDROID_SERIAL`, or the
+connected tests run on every attached device.
+
+Useful device checks:
+- `adb emu geo fix <lon> <lat>` sets the emulator's real GPS (send it a few times while an
+  app is listening).
+- `adb shell dumpsys location` shows each provider, `[mock]` when a test provider is
+  registered, and the last location every app gets.
+- `adb shell appops set com.fakegps.app android:mock_location allow|deny` is what selecting
+  or deselecting the mock location app in Developer options does.
+- `adb shell am crash com.fakegps.app`, `adb shell am force-stop com.fakegps.app` and
+  `adb root && adb shell kill -9 <pid>` reproduce the rollback cases.
+- Google Maps is preinstalled on the image and shows which position apps really get.
+
+GitHub Actions (`.github/workflows/android.yml`) also runs the unit tests and builds the
+APK on every push to `main` (artifact `FakeGPS-debug-apk`). If anything fails, fix it in a
+follow-up `fix:` commit.
 
 ## Architecture
 
@@ -94,14 +114,16 @@ app/src/main/java/com/fakegps/app/
 | Situation | Handling |
 |---|---|
 | Stop (UI or notification) | `shutdown()` -> `provider.stop()` removes providers, fused mock off |
-| Push throws (mock app revoked) | tick catches, `shutdown(error)` |
+| Push throws (mock app revoked) | tick catches, `shutdown(error)`; Android then refuses removal, so `stop()` returns false, the flag stays set and the UI shows a stuck warning; `recoverIfNeeded` retries on every app resume |
 | Service destroyed | `onDestroy()` -> `provider.stop()` (idempotent) |
 | Process killed | service is `START_STICKY`; restart arrives with a null intent -> `forceReset()` + stop |
-| Crash / force stop | `RollbackGuard` flag still set -> `FakeGpsApp.onCreate` calls `forceReset()` |
+| Crash | sticky restart as above (about 2 s, verified on emulator) |
+| Force stop | no restart possible; flag still set -> `FakeGpsApp.onCreate` calls `forceReset()` on next launch |
 | Manual | "Reset GPS" button -> `MockLocationProvider.forceReset()` |
 
 `RollbackGuard.markActive` is written with `commit()` (synchronous) right after the
-providers start; `markInactive` after every clean stop.
+providers start. `RollbackGuard.onStopped(context, cleanedUp)` clears it only when every
+provider was really removed; never clear it unconditionally.
 
 ## Gotchas
 
@@ -111,6 +133,10 @@ providers start; `markInactive` after every clean stop.
   request updates `path`/`routing`. Straight lines show at once as a fallback.
 - osmdroid must be configured (user agent, cache under `cacheDir`) in `FakeGpsApp`
   before any `MapView` exists.
+- Snackbars sit under the search bar on purpose: at the bottom they covered Start/Stop and
+  swallowed taps.
+- Never pass text containing a literal `%` through `String.format`/`.format()`; use string
+  templates (this crashed the route progress text once).
 - `MockState` lives in memory: after the activity is recreated the ViewModel's waypoints
   are empty even if the service is still running a route.
 - Android marks mock fixes (`Location.isMock()`); the app does not try to hide this.

@@ -25,9 +25,10 @@ Turning the fake location off must leave other apps exactly as before:
 | Situation | What happens |
 |---|---|
 | Stop button / notification Stop | Test providers removed, fused mock mode off: real GPS resumes at once. |
-| Mock app permission revoked in Developer options | Next update fails, the service stops itself and cleans up. |
-| Process killed by the system | The service is sticky: Android restarts it, and it restores the real GPS instead of resuming. |
-| Crash or force stop | A flag saved at start is still set; the next app launch removes the leftover providers. |
+| Process killed by the system | The service is sticky: Android restarts it about a second later, and it restores the real GPS instead of resuming. |
+| App crash | Same as above: restored within about 2 seconds, without opening the app. |
+| Force stop (Settings › Apps) | Android allows no restart, so the fake location stays until FakeGPS is opened again, which restores the real GPS at once. A phone restart also clears it. |
+| FakeGPS deselected in Developer options while faking | Android refuses to remove the fake location without that permission. The app shows a warning and restores the real GPS as soon as FakeGPS is selected again and the app is opened. A phone restart also clears it. |
 | Anything else | **Reset GPS** in the panel clears any leftover fake provider by hand. |
 
 The app only changes location while its notification is showing.
@@ -41,13 +42,22 @@ The app only changes location while its notification is showing.
 
 The app shows these steps itself if it is not yet the selected mock location app.
 
+## Tested
+
+On an Android 14 emulator (Pixel 6, Google APIs) with the emulator's real GPS set elsewhere:
+Google Maps showed the fake point, then the real position again after Stop; a 3 km
+road route ran at the chosen speed and held the destination; pause, resume and stop
+worked from the notification; and each failure case in the table above was checked.
+`app/src/androidTest` automates the core checks.
+
 ## Build
 
 Requires JDK 17 and the Android SDK (Android Studio Koala or newer works).
 
 ```sh
-./gradlew testDebugUnitTest   # unit tests
-./gradlew assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest          # unit tests
+./gradlew assembleDebug              # app/build/outputs/apk/debug/app-debug.apk
+./gradlew connectedDebugAndroidTest  # device tests on a connected phone or emulator
 ```
 
 Every push to `main` is built by GitHub Actions; the debug APK is attached to each run
