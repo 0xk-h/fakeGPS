@@ -72,6 +72,7 @@ import com.fakegps.app.routing.TravelProfile
 import com.fakegps.app.ui.map.OsmMap
 import com.google.android.gms.location.LocationServices
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import org.osmdroid.util.GeoPoint
 
 @Composable
@@ -360,7 +361,7 @@ private fun RouteProgress(status: MockStatus) {
             when {
                 status.arrived -> "Arrived at destination"
                 status.paused -> "Paused at ${(status.progress * 100).toInt()}%"
-                else -> "${(status.progress * 100).toInt()}% · moving at %.0f km/h".format(status.speedKmh)
+                else -> "${(status.progress * 100).toInt()}% · moving at ${status.speedKmh.roundToInt()} km/h"
             },
             style = MaterialTheme.typography.bodyMedium,
         )
