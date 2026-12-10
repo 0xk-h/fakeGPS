@@ -64,6 +64,16 @@ GitHub Actions (`.github/workflows/android.yml`) also runs the unit tests and bu
 APK on every push to `main` (artifact `FakeGPS-debug-apk`). If anything fails, fix it in a
 follow-up `fix:` commit.
 
+## Releases
+
+Release APKs are signed with the owner's key at `~/.android/fakegps-release.jks`; its
+passwords are `FAKEGPS_*` entries in `~/.gradle/gradle.properties`. Neither is in the repo,
+and every future release must use the same key or users cannot update in place.
+To publish: bump `versionCode` and `versionName` in `app/build.gradle.kts` and commit, then
+`./gradlew assembleRelease`, copy `app/build/outputs/apk/release/app-release.apk` to
+`FakeGPS-vX.Y.Z.apk`, tag `vX.Y.Z`, and `gh release create vX.Y.Z <apk> --title "FakeGPS X.Y.Z"`
+with release notes and the APK's SHA-256. v1.0.0 is the first release.
+
 ## Architecture
 
 ```
