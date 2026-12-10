@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ElevatedCard
@@ -43,6 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.fakegps.app.mock.MockLocationProvider
 import com.fakegps.app.mock.MockLocationService
 import com.fakegps.app.mock.MockState
 import com.fakegps.app.mock.MockStatus
@@ -56,6 +61,13 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     val status by MockState.status.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var mockAppSelected by remember { mutableStateOf(MockLocationProvider.isSelectedMockApp(context)) }
+    var showSetup by remember { mutableStateOf(false) }
+
+    // The user may have changed Developer options while away from the app.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        mockAppSelected = MockLocationProvider.isSelectedMockApp(context)
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -70,7 +82,10 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     }
 
     fun withLocationPermission(action: () -> Unit) {
-        if (hasLocationPermission(context)) {
+        mockAppSelected = MockLocationProvider.isSelectedMockApp(context)
+        if (!mockAppSelected) {
+            showSetup = true
+        } else if (hasLocationPermission(context)) {
             action()
         } else {
             pendingAction = action
@@ -101,6 +116,8 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
             ControlPanel(
                 status = status,
                 selected = vm.selected,
+                mockAppSelected = mockAppSelected,
+                onSetup = { showSetup = true },
                 onStart = {
                     val point = vm.selected ?: return@ControlPanel
                     withLocationPermission {
@@ -115,12 +132,16 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
             )
         }
     }
+
+    if (showSetup) SetupDialog(onDismiss = { showSetup = false })
 }
 
 @Composable
 private fun ControlPanel(
     status: MockStatus,
     selected: GeoPoint?,
+    mockAppSelected: Boolean,
+    onSetup: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
@@ -139,6 +160,13 @@ private fun ControlPanel(
                     ?: "Tap the map to choose a location",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            if (!mockAppSelected && !status.running) {
+                AssistChip(
+                    onClick = onSetup,
+                    label = { Text("Set FakeGPS as mock location app") },
+                    leadingIcon = { Icon(Icons.Filled.Warning, null, Modifier.size(18.dp)) },
+                )
+            }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 if (status.running) {
                     Button(
