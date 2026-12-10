@@ -12,6 +12,8 @@ import com.fakegps.app.mock.GeoMath
 import com.fakegps.app.mock.MockMode
 import com.fakegps.app.routing.RoadRouter
 import com.fakegps.app.routing.TravelProfile
+import com.fakegps.app.search.Place
+import com.fakegps.app.search.PlaceSearch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -51,6 +53,50 @@ class MainViewModel : ViewModel() {
     private var routingRequest = 0
 
     private var centeredOnUser = false
+
+    var searchQuery by mutableStateOf("")
+    var searchResults by mutableStateOf<List<Place>>(emptyList())
+        private set
+    var searching by mutableStateOf(false)
+        private set
+    var searchError by mutableStateOf<String?>(null)
+        private set
+    private var searchJob: Job? = null
+
+    fun search() {
+        val query = searchQuery
+        searchJob?.cancel()
+        searchError = null
+        searching = true
+        searchJob = viewModelScope.launch {
+            try {
+                searchResults = PlaceSearch.search(query)
+                if (searchResults.isEmpty()) searchError = "No places found"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                searchError = "Search failed: ${e.message}"
+            } finally {
+                searching = false
+            }
+        }
+    }
+
+    /** Moves to the place and uses it as the pin (point mode) or as the next stop (route mode). */
+    fun pickPlace(place: Place) {
+        val point = GeoPoint(place.latitude, place.longitude)
+        onMapTap(point)
+        moveCamera(point, 16.0)
+        searchResults = emptyList()
+    }
+
+    fun clearSearch() {
+        searchJob?.cancel()
+        searchQuery = ""
+        searchResults = emptyList()
+        searchError = null
+        searching = false
+    }
 
     fun changeMode(newMode: MockMode) {
         mode = newMode

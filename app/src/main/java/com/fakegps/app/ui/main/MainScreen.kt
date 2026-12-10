@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -129,6 +130,20 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 live = status.current?.let { GeoPoint(it.latitude, it.longitude) },
                 camera = vm.camera,
                 onTap = vm::onMapTap,
+            )
+            SearchBar(
+                query = vm.searchQuery,
+                onQueryChange = { vm.searchQuery = it },
+                onSearch = vm::search,
+                results = vm.searchResults,
+                searching = vm.searching,
+                error = vm.searchError,
+                onPick = vm::pickPlace,
+                onClear = vm::clearSearch,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(12.dp),
             )
             ControlPanel(
                 vm = vm,
