@@ -13,6 +13,9 @@ data class MockStatus(
     /** Route progress 0..1, only meaningful in [MockMode.ROUTE]. */
     val progress: Float = 0f,
     val paused: Boolean = false,
+    /** Route mode: reached the destination of a one-way route. */
+    val arrived: Boolean = false,
+    val speedKmh: Float = 0f,
     val error: String? = null,
 )
 

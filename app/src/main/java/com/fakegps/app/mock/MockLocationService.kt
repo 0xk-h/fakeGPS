@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -30,13 +31,25 @@ class MockLocationService : Service() {
     private lateinit var provider: MockLocationProvider
     private val handler = Handler(Looper.getMainLooper())
     private var anchor: MockPoint? = null
+    private var simulator: RouteSimulator? = null
+    private var paused = false
+    private var lastTickMs = 0L
 
     private val tick = object : Runnable {
         override fun run() {
             val point = nextPoint() ?: return
             try {
                 provider.push(point)
-                MockState.update { it.copy(current = point) }
+                val sim = simulator
+                MockState.update {
+                    it.copy(
+                        current = point,
+                        progress = sim?.progress ?: 0f,
+                        paused = paused,
+                        arrived = sim?.finished == true,
+                        speedKmh = sim?.let { s -> (s.speedMps * 3.6).toFloat() } ?: 0f,
+                    )
+                }
                 updateNotification(point)
             } catch (e: Exception) {
                 Log.e(TAG, "Injecting location failed", e)
@@ -67,6 +80,32 @@ class MockLocationService : Service() {
                     beginPoint(MockPoint(lat, lon))
                 }
             }
+            ACTION_START_ROUTE -> {
+                val route = pendingRoute
+                pendingRoute = null
+                goForeground()
+                if (route == null) {
+                    shutdown("No route to follow")
+                } else {
+                    try {
+                        beginRoute(
+                            RouteSimulator(
+                                route,
+                                intent.getFloatExtra(EXTRA_SPEED_KMH, 40f).toDouble(),
+                                intent.getBooleanExtra(EXTRA_ROUND_TRIP, false),
+                            )
+                        )
+                    } catch (e: IllegalArgumentException) {
+                        shutdown(e.message)
+                    }
+                }
+            }
+            ACTION_PAUSE -> setPaused(true)
+            ACTION_RESUME -> setPaused(false)
+            ACTION_SET_SPEED -> {
+                simulator?.setSpeedKmh(intent.getFloatExtra(EXTRA_SPEED_KMH, 40f).toDouble())
+                    ?: stopIfIdle()
+            }
             ACTION_STOP -> shutdown(null)
             else -> shutdown(null)
         }
@@ -75,11 +114,45 @@ class MockLocationService : Service() {
 
     private fun beginPoint(point: MockPoint) {
         anchor = point
+        simulator = null
+        paused = false
         if (!ensureProvider()) return
         MockState.update {
             MockStatus(running = true, mode = MockMode.POINT, current = point)
         }
         restartTicks()
+    }
+
+    private fun beginRoute(sim: RouteSimulator) {
+        anchor = null
+        simulator = sim
+        paused = false
+        lastTickMs = SystemClock.elapsedRealtime()
+        if (!ensureProvider()) return
+        MockState.update {
+            MockStatus(
+                running = true,
+                mode = MockMode.ROUTE,
+                current = sim.current(),
+                speedKmh = (sim.speedMps * 3.6).toFloat(),
+            )
+        }
+        restartTicks()
+    }
+
+    private fun setPaused(value: Boolean) {
+        if (simulator == null) {
+            stopIfIdle()
+            return
+        }
+        paused = value
+        MockState.update { it.copy(paused = value) }
+        restartTicks()
+    }
+
+    /** Control actions can recreate a dead service; make sure it does not linger. */
+    private fun stopIfIdle() {
+        if (!provider.isActive) stopSelf()
     }
 
     private fun ensureProvider(): Boolean {
@@ -98,8 +171,21 @@ class MockLocationService : Service() {
         handler.post(tick)
     }
 
-    /** Static point with about a metre of noise, which looks like a real resting GPS fix. */
     private fun nextPoint(): MockPoint? {
+        simulator?.let { sim ->
+            val now = SystemClock.elapsedRealtime()
+            // Clamp so a delayed tick (device dozing) does not jump far ahead.
+            val dt = ((now - lastTickMs) / 1000.0).coerceIn(0.0, 5.0)
+            lastTickMs = now
+            if (paused) return sim.current(moving = false)
+            // A few percent of speed variation, like real traffic or walking.
+            return sim.advance(dt * Random.nextDouble(0.95, 1.05))
+        }
+        return jitteredAnchor()
+    }
+
+    /** Static point with about a metre of noise, which looks like a real resting GPS fix. */
+    private fun jitteredAnchor(): MockPoint? {
         val base = anchor ?: return null
         val (lat, lon) = GeoMath.offsetMeters(
             base.latitude, base.longitude,
@@ -112,6 +198,8 @@ class MockLocationService : Service() {
         handler.removeCallbacks(tick)
         provider.stop()
         anchor = null
+        simulator = null
+        paused = false
         MockState.update { MockStatus(error = error) }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -154,17 +242,36 @@ class MockLocationService : Service() {
             this, 1, Intent(this, MockLocationService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val text = point?.let { "%.5f, %.5f".format(it.latitude, it.longitude) }
-            ?: getString(R.string.notif_starting)
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val sim = simulator
+        val text = when {
+            point == null -> getString(R.string.notif_starting)
+            sim == null -> "%.5f, %.5f".format(point.latitude, point.longitude)
+            sim.finished -> getString(R.string.notif_arrived)
+            paused -> getString(R.string.notif_paused, (sim.progress * 100).toInt())
+            else -> getString(
+                R.string.notif_route, (sim.progress * 100).toInt(), (sim.speedMps * 3.6).toInt()
+            )
+        }
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_location)
             .setContentTitle(getString(R.string.notif_title))
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
-            .addAction(0, getString(R.string.stop), stop)
-            .build()
+        if (sim != null && !sim.finished) {
+            builder.setProgress(1000, (sim.progress * 1000).toInt(), false)
+            val toggle = if (paused) ACTION_RESUME else ACTION_PAUSE
+            builder.addAction(
+                0,
+                getString(if (paused) R.string.resume else R.string.pause),
+                PendingIntent.getService(
+                    this, 2, Intent(this, MockLocationService::class.java).setAction(toggle),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
+        }
+        return builder.addAction(0, getString(R.string.stop), stop).build()
     }
 
     private fun errorMessage(e: Exception): String = when (e) {
@@ -179,9 +286,22 @@ class MockLocationService : Service() {
         private const val TICK_MS = 1000L
 
         const val ACTION_START_POINT = "com.fakegps.app.START_POINT"
+        const val ACTION_START_ROUTE = "com.fakegps.app.START_ROUTE"
+        const val ACTION_PAUSE = "com.fakegps.app.PAUSE"
+        const val ACTION_RESUME = "com.fakegps.app.RESUME"
+        const val ACTION_SET_SPEED = "com.fakegps.app.SET_SPEED"
         const val ACTION_STOP = "com.fakegps.app.STOP"
         const val EXTRA_LAT = "lat"
         const val EXTRA_LON = "lon"
+        const val EXTRA_SPEED_KMH = "speed_kmh"
+        const val EXTRA_ROUND_TRIP = "round_trip"
+
+        /**
+         * Road routes can have tens of thousands of points, too many for an Intent, so the
+         * route is handed over in memory (the service runs in the same process).
+         */
+        @Volatile
+        private var pendingRoute: List<Pair<Double, Double>>? = null
 
         fun startPoint(context: Context, latitude: Double, longitude: Double) {
             val intent = Intent(context, MockLocationService::class.java)
@@ -189,6 +309,35 @@ class MockLocationService : Service() {
                 .putExtra(EXTRA_LAT, latitude)
                 .putExtra(EXTRA_LON, longitude)
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun startRoute(
+            context: Context,
+            route: List<Pair<Double, Double>>,
+            speedKmh: Float,
+            roundTrip: Boolean,
+        ) {
+            pendingRoute = route
+            val intent = Intent(context, MockLocationService::class.java)
+                .setAction(ACTION_START_ROUTE)
+                .putExtra(EXTRA_SPEED_KMH, speedKmh)
+                .putExtra(EXTRA_ROUND_TRIP, roundTrip)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun setPaused(context: Context, paused: Boolean) = sendControl(
+            context, Intent(context, MockLocationService::class.java)
+                .setAction(if (paused) ACTION_PAUSE else ACTION_RESUME)
+        )
+
+        fun setSpeed(context: Context, speedKmh: Float) = sendControl(
+            context, Intent(context, MockLocationService::class.java)
+                .setAction(ACTION_SET_SPEED)
+                .putExtra(EXTRA_SPEED_KMH, speedKmh)
+        )
+
+        private fun sendControl(context: Context, intent: Intent) {
+            if (MockState.status.value.running) context.startService(intent)
         }
 
         fun stop(context: Context) {

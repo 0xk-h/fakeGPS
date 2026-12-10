@@ -4,4 +4,9 @@
     <string name="notif_title">Fake location active</string>
     <string name="notif_starting">Starting…</string>
     <string name="stop">Stop</string>
+    <string name="pause">Pause</string>
+    <string name="resume">Resume</string>
+    <string name="notif_arrived">Arrived at destination</string>
+    <string name="notif_paused">Route paused at %1$d%%</string>
+    <string name="notif_route">Route %1$d%% · %2$d km/h</string>
 </resources>

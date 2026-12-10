@@ -2,6 +2,7 @@ package com.fakegps.app.ui.main
 
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,6 +28,10 @@ class MainViewModel : ViewModel() {
         private set
 
     val pathMeters by derivedStateOf { lengthOf(path) }
+
+    /** Travel speed for routes, in km/h. */
+    var speedKmh by mutableFloatStateOf(40f)
+    var roundTrip by mutableStateOf(false)
 
     private var centeredOnUser = false
 

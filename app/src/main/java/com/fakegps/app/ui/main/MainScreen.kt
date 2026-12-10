@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
@@ -29,7 +30,12 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -134,8 +140,16 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                         withLocationPermission {
                             MockLocationService.startPoint(context, point.latitude, point.longitude)
                         }
+                    } else {
+                        val route = vm.path.map { it.latitude to it.longitude }
+                        if (route.size < 2) return@ControlPanel
+                        withLocationPermission {
+                            MockLocationService.startRoute(context, route, vm.speedKmh, vm.roundTrip)
+                        }
                     }
                 },
+                onPauseToggle = { MockLocationService.setPaused(context, !status.paused) },
+                onSpeedChosen = { MockLocationService.setSpeed(context, vm.speedKmh) },
                 onStop = { MockLocationService.stop(context) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -156,6 +170,8 @@ private fun ControlPanel(
     onSetup: () -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
+    onPauseToggle: () -> Unit,
+    onSpeedChosen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     ElevatedCard(modifier.fillMaxWidth()) {
@@ -172,6 +188,7 @@ private fun ControlPanel(
             }
 
             when {
+                status.running && status.mode == MockMode.ROUTE -> RouteProgress(status)
                 status.running -> status.current?.let {
                     Text("%.6f, %.6f".format(it.latitude, it.longitude))
                 }
@@ -183,6 +200,18 @@ private fun ControlPanel(
                 else -> RouteEditor(vm)
             }
 
+            val showRouteOptions = if (status.running) status.mode == MockMode.ROUTE
+            else vm.mode == MockMode.ROUTE
+            if (showRouteOptions) {
+                SpeedControl(vm, onSpeedChosen = { if (status.running) onSpeedChosen() })
+                if (!status.running) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Round trip (repeat)", Modifier.weight(1f))
+                        Switch(checked = vm.roundTrip, onCheckedChange = { vm.roundTrip = it })
+                    }
+                }
+            }
+
             if (!mockAppSelected && !status.running) {
                 AssistChip(
                     onClick = onSetup,
@@ -191,7 +220,20 @@ private fun ControlPanel(
                 )
             }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                if (status.running && status.mode == MockMode.ROUTE && !status.arrived) {
+                    OutlinedButton(onClick = onPauseToggle) {
+                        Icon(
+                            if (status.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+                            null, Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (status.paused) "Resume" else "Pause")
+                    }
+                }
                 if (status.running) {
                     Button(
                         onClick = onStop,
@@ -248,6 +290,51 @@ private fun RouteEditor(vm: MainViewModel) {
         }
         IconButton(onClick = vm::clearRoute, enabled = vm.waypoints.isNotEmpty()) {
             Icon(Icons.Filled.Delete, "Clear route")
+        }
+    }
+}
+
+@Composable
+private fun RouteProgress(status: MockStatus) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        LinearProgressIndicator(
+            progress = { status.progress },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            when {
+                status.arrived -> "Arrived at destination"
+                status.paused -> "Paused at ${(status.progress * 100).toInt()}%"
+                else -> "${(status.progress * 100).toInt()}% · moving at %.0f km/h".format(status.speedKmh)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+private val speedPresets = listOf("Walk" to 5f, "Cycle" to 15f, "Car" to 50f, "Highway" to 100f)
+
+@Composable
+private fun SpeedControl(vm: MainViewModel, onSpeedChosen: () -> Unit) {
+    Column {
+        Text("Speed: %.0f km/h".format(vm.speedKmh), style = MaterialTheme.typography.labelLarge)
+        Slider(
+            value = vm.speedKmh,
+            onValueChange = { vm.speedKmh = it },
+            onValueChangeFinished = onSpeedChosen,
+            valueRange = 1f..200f,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            speedPresets.forEach { (label, kmh) ->
+                FilterChip(
+                    selected = vm.speedKmh == kmh,
+                    onClick = {
+                        vm.speedKmh = kmh
+                        onSpeedChosen()
+                    },
+                    label = { Text(label) },
+                )
+            }
         }
     }
 }
