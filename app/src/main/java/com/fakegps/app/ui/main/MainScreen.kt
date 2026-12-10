@@ -29,7 +29,9 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.IconButton
@@ -67,6 +69,7 @@ import com.fakegps.app.mock.MockLocationProvider
 import com.fakegps.app.mock.MockLocationService
 import com.fakegps.app.mock.MockMode
 import com.fakegps.app.mock.MockState
+import com.fakegps.app.mock.RollbackGuard
 import com.fakegps.app.mock.MockStatus
 import com.fakegps.app.routing.TravelProfile
 import com.fakegps.app.ui.map.OsmMap
@@ -86,8 +89,13 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     var showSetup by remember { mutableStateOf(false) }
 
     // The user may have changed Developer options while away from the app.
+    var fakeStuck by remember { mutableStateOf(false) }
+
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         mockAppSelected = MockLocationProvider.isSelectedMockApp(context)
+        // If an earlier cleanup was refused, retry now that the user may have fixed the setting.
+        if (!MockState.status.value.running) RollbackGuard.recoverIfNeeded(context)
+        fakeStuck = !MockState.status.value.running && RollbackGuard.wasActive(context)
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -118,9 +126,16 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
         if (hasLocationPermission(context)) centerOnLastKnown(context, vm)
     }
 
+    LaunchedEffect(status.running, status.error) {
+        fakeStuck = !status.running && RollbackGuard.wasActive(context)
+    }
+
     LaunchedEffect(status.error) {
         status.error?.let {
-            snackbar.showSnackbar(it)
+            // The stuck case has its own lasting card; no need to repeat it.
+            if (it != MockLocationService.STUCK_MESSAGE) {
+                snackbar.showSnackbar(it, withDismissAction = true, duration = SnackbarDuration.Long)
+            }
             MockState.clearError()
         }
     }
@@ -153,6 +168,14 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     .statusBarsPadding()
                     .padding(12.dp),
             )
+            if (fakeStuck && !status.running) {
+                StuckWarning(
+                    onFix = { showSetup = true },
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(12.dp),
+                )
+            }
             ControlPanel(
                 vm = vm,
                 status = status,
@@ -176,8 +199,15 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 onSpeedChosen = { MockLocationService.setSpeed(context, vm.speedKmh) },
                 onStop = { MockLocationService.stop(context) },
                 onReset = {
-                    MockLocationProvider.forceReset(context)
-                    scope.launch { snackbar.showSnackbar("Real GPS restored") }
+                    val restored = MockLocationProvider.forceReset(context)
+                    if (restored) RollbackGuard.markInactive(context)
+                    fakeStuck = !restored
+                    scope.launch {
+                        snackbar.showSnackbar(
+                            if (restored) "Real GPS restored"
+                            else "Android refused: select FakeGPS as mock location app first"
+                        )
+                    }
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -365,6 +395,32 @@ private fun RouteProgress(status: MockStatus) {
             },
             style = MaterialTheme.typography.bodyMedium,
         )
+    }
+}
+
+@Composable
+private fun StuckWarning(onFix: () -> Unit, modifier: Modifier = Modifier) {
+    ElevatedCard(
+        modifier.fillMaxWidth(),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+        ),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Fake location still active",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Text(
+                "FakeGPS is no longer the mock location app, so Android would not let it " +
+                    "switch back to the real GPS. Select FakeGPS again in Developer options and " +
+                    "return here; the real GPS is restored automatically. Restarting the phone also fixes it.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            TextButton(onClick = onFix) { Text("How to fix") }
+        }
     }
 }
 

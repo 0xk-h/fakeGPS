@@ -123,6 +123,29 @@ class MockLocationEndToEndTest {
         assertGpsIsRealProvider()
     }
 
+    @Test
+    fun revokedMockPermissionKeepsRollbackPendingUntilItIsGrantedAgain() {
+        val pkg = context.packageName
+        val provider = MockLocationProvider(context)
+        provider.start()
+        RollbackGuard.markActive(context)
+        provider.push(MockPoint(51.5007, -0.1246))
+
+        // The user deselects FakeGPS in Developer options while it is faking.
+        shell("appops set $pkg android:mock_location deny")
+        val cleanedUp = provider.stop()
+        RollbackGuard.onStopped(context, cleanedUp)
+        assertFalse("Android refuses removal without the permission", cleanedUp)
+        assertTrue("rollback stays pending", RollbackGuard.wasActive(context))
+        assertFalse("cannot recover yet", RollbackGuard.recoverIfNeeded(context))
+
+        // The user selects FakeGPS again: the pending rollback now succeeds.
+        shell("appops set $pkg android:mock_location allow")
+        assertTrue(RollbackGuard.recoverIfNeeded(context))
+        assertFalse(RollbackGuard.wasActive(context))
+        assertGpsIsRealProvider()
+    }
+
     /** After a test provider is removed, pushing to "gps" must fail: the real provider is back. */
     private fun assertGpsIsRealProvider() {
         try {

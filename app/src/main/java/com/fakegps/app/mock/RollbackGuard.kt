@@ -26,13 +26,27 @@ object RollbackGuard {
 
     fun wasActive(context: Context): Boolean = prefs(context).getBoolean(KEY_ACTIVE, false)
 
-    /** Call when a new process starts. Returns true if a leftover fake location was cleaned up. */
+    /**
+     * Call when nothing is being mocked on purpose (new process, or the app comes back to the
+     * front while idle). Returns true if a leftover fake location was cleaned up.
+     *
+     * If Android refuses the cleanup (FakeGPS is no longer the mock location app), the flag
+     * stays set so the next call retries once the app is selected again.
+     */
     fun recoverIfNeeded(context: Context): Boolean {
         if (!wasActive(context)) return false
         Log.w(TAG, "Previous run ended without a clean stop; restoring real GPS")
-        MockLocationProvider.forceReset(context)
+        if (!MockLocationProvider.forceReset(context)) {
+            Log.w(TAG, "Android refused to remove the fake providers; will retry")
+            return false
+        }
         markInactive(context)
         return true
+    }
+
+    /** Records the outcome of a stop: only a complete cleanup clears the flag. */
+    fun onStopped(context: Context, cleanedUp: Boolean) {
+        if (cleanedUp) markInactive(context) else markActive(context)
     }
 
     private fun prefs(context: Context) =

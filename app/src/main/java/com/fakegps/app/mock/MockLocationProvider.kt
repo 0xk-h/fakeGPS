@@ -89,16 +89,23 @@ class MockLocationProvider(context: Context) {
         }
     }
 
-    /** Removes all test providers and restores the real location sources. Safe to call twice. */
+    /**
+     * Removes all test providers and restores the real location sources. Safe to call twice.
+     *
+     * @return false if Android refused to remove a provider. That happens when FakeGPS is no
+     * longer the selected mock location app; the fake location then stays until it is selected
+     * again (see [RollbackGuard]) or the phone restarts.
+     */
     @SuppressLint("MissingPermission")
-    fun stop() {
+    fun stop(): Boolean {
+        var removedAll = true
         for (provider in activeProviders.toList()) {
             try {
                 locationManager.setTestProviderEnabled(provider, false)
             } catch (e: Exception) {
                 Log.w(TAG, "Disable $provider failed", e)
             }
-            removeQuietly(locationManager, provider)
+            removedAll = removeQuietly(locationManager, provider) && removedAll
         }
         activeProviders.clear()
         if (fusedMockEnabled) {
@@ -109,6 +116,7 @@ class MockLocationProvider(context: Context) {
             }
             fusedMockEnabled = false
         }
+        return removedAll
     }
 
     @Suppress("DEPRECATION")
@@ -186,33 +194,38 @@ class MockLocationProvider(context: Context) {
         /**
          * Removes test providers this app may have left behind, even ones registered by an
          * earlier process, and leaves fused mock mode. Safe to call at any time.
+         *
+         * @return false if a provider is still registered because Android refused to remove it.
          */
         @SuppressLint("MissingPermission")
-        fun forceReset(context: Context) {
-            val lm = context.getSystemService(LocationManager::class.java) ?: return
+        fun forceReset(context: Context): Boolean {
+            val lm = context.getSystemService(LocationManager::class.java) ?: return false
+            var removedAll = true
             for (provider in MOCKED_PROVIDERS) {
                 try {
                     lm.setTestProviderEnabled(provider, false)
                 } catch (_: Exception) {
                     // Not one of ours, or already gone.
                 }
-                removeQuietly(lm, provider)
+                removedAll = removeQuietly(lm, provider) && removedAll
             }
             try {
                 LocationServices.getFusedLocationProviderClient(context).setMockMode(false)
             } catch (e: Exception) {
                 Log.w(TAG, "Could not leave fused mock mode", e)
             }
+            return removedAll
         }
 
-        private fun removeQuietly(lm: LocationManager, provider: String) {
-            try {
-                lm.removeTestProvider(provider)
-            } catch (_: IllegalArgumentException) {
-                // Not registered: nothing to remove.
-            } catch (e: SecurityException) {
-                Log.w(TAG, "Not allowed to remove $provider", e)
-            }
+        /** @return true if [provider] is no longer a test provider. */
+        private fun removeQuietly(lm: LocationManager, provider: String): Boolean = try {
+            lm.removeTestProvider(provider)
+            true
+        } catch (_: IllegalArgumentException) {
+            true // Not registered: nothing to remove.
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Not allowed to remove $provider", e)
+            false
         }
     }
 }

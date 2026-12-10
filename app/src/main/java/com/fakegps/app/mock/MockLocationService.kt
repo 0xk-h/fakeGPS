@@ -113,8 +113,7 @@ class MockLocationService : Service() {
             else -> {
                 // A null intent means the system restarted us after killing the process.
                 // The route/point is gone, so restore the real GPS rather than freeze.
-                MockLocationProvider.forceReset(this)
-                RollbackGuard.markInactive(this)
+                RollbackGuard.onStopped(this, MockLocationProvider.forceReset(this))
                 MockState.update { MockStatus() }
                 stopSelf()
                 return START_NOT_STICKY
@@ -210,20 +209,21 @@ class MockLocationService : Service() {
 
     private fun shutdown(error: String?) {
         handler.removeCallbacks(tick)
-        provider.stop()
-        RollbackGuard.markInactive(this)
+        val cleanedUp = provider.stop()
+        RollbackGuard.onStopped(this, cleanedUp)
         anchor = null
         simulator = null
         paused = false
-        MockState.update { MockStatus(error = error) }
+        MockState.update {
+            MockStatus(error = if (cleanedUp) error else STUCK_MESSAGE)
+        }
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(tick)
-        provider.stop()
-        RollbackGuard.markInactive(this)
+        if (provider.isActive) RollbackGuard.onStopped(this, provider.stop())
         MockState.update { it.copy(running = false, paused = false) }
         super.onDestroy()
     }
@@ -309,6 +309,10 @@ class MockLocationService : Service() {
         private const val CHANNEL_ID = "mock_location"
         private const val NOTIFICATION_ID = 42
         private const val TICK_MS = 1000L
+
+        const val STUCK_MESSAGE =
+            "FakeGPS is no longer the mock location app, so Android kept the fake location. " +
+                "Select FakeGPS again in Developer options to restore the real GPS, or restart the phone."
 
         const val ACTION_START_POINT = "com.fakegps.app.START_POINT"
         const val ACTION_START_ROUTE = "com.fakegps.app.START_ROUTE"
