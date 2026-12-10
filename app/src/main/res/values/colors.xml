@@ -1,0 +1,7 @@
+<resources>
+    <color name="brand">#1E88E5</color>
+    <color name="brand_dark">#1565C0</color>
+    <color name="danger">#E53935</color>
+    <color name="white">#FFFFFF</color>
+    <color name="ic_launcher_background">#1E88E5</color>
+</resources>
