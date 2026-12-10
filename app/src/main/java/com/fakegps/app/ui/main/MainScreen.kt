@@ -46,11 +46,13 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +71,7 @@ import com.fakegps.app.mock.MockStatus
 import com.fakegps.app.routing.TravelProfile
 import com.fakegps.app.ui.map.OsmMap
 import com.google.android.gms.location.LocationServices
+import kotlinx.coroutines.launch
 import org.osmdroid.util.GeoPoint
 
 @Composable
@@ -76,6 +79,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     val context = LocalContext.current
     val status by MockState.status.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var mockAppSelected by remember { mutableStateOf(MockLocationProvider.isSelectedMockApp(context)) }
     var showSetup by remember { mutableStateOf(false) }
@@ -167,6 +171,10 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 onPauseToggle = { MockLocationService.setPaused(context, !status.paused) },
                 onSpeedChosen = { MockLocationService.setSpeed(context, vm.speedKmh) },
                 onStop = { MockLocationService.stop(context) },
+                onReset = {
+                    MockLocationProvider.forceReset(context)
+                    scope.launch { snackbar.showSnackbar("Real GPS restored") }
+                },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -188,6 +196,7 @@ private fun ControlPanel(
     onStop: () -> Unit,
     onPauseToggle: () -> Unit,
     onSpeedChosen: () -> Unit,
+    onReset: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     ElevatedCard(modifier.fillMaxWidth()) {
@@ -239,7 +248,13 @@ private fun ControlPanel(
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (!status.running && mockAppSelected) {
+                    // Escape hatch: clears any fake provider, even one from a crashed run.
+                    TextButton(onClick = onReset) { Text("Reset GPS") }
+                    Spacer(Modifier.weight(1f))
+                }
                 if (status.running && status.mode == MockMode.ROUTE && !status.arrived) {
                     OutlinedButton(onClick = onPauseToggle) {
                         Icon(

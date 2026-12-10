@@ -106,10 +106,23 @@ class MockLocationService : Service() {
                 simulator?.setSpeedKmh(intent.getFloatExtra(EXTRA_SPEED_KMH, 40f).toDouble())
                     ?: stopIfIdle()
             }
-            ACTION_STOP -> shutdown(null)
-            else -> shutdown(null)
+            ACTION_STOP -> {
+                shutdown(null)
+                return START_NOT_STICKY
+            }
+            else -> {
+                // A null intent means the system restarted us after killing the process.
+                // The route/point is gone, so restore the real GPS rather than freeze.
+                MockLocationProvider.forceReset(this)
+                RollbackGuard.markInactive(this)
+                MockState.update { MockStatus() }
+                stopSelf()
+                return START_NOT_STICKY
+            }
         }
-        return START_NOT_STICKY
+        // Sticky so that, if the process is killed, the system restarts the service and the
+        // branch above cleans up straight away instead of waiting for the next app launch.
+        return START_STICKY
     }
 
     private fun beginPoint(point: MockPoint) {
@@ -159,6 +172,7 @@ class MockLocationService : Service() {
         if (provider.isActive) return true
         return try {
             provider.start()
+            RollbackGuard.markActive(this)
             true
         } catch (e: SecurityException) {
             shutdown("Select FakeGPS under Developer options > Select mock location app")
@@ -197,6 +211,7 @@ class MockLocationService : Service() {
     private fun shutdown(error: String?) {
         handler.removeCallbacks(tick)
         provider.stop()
+        RollbackGuard.markInactive(this)
         anchor = null
         simulator = null
         paused = false
@@ -208,6 +223,7 @@ class MockLocationService : Service() {
     override fun onDestroy() {
         handler.removeCallbacks(tick)
         provider.stop()
+        RollbackGuard.markInactive(this)
         MockState.update { it.copy(running = false, paused = false) }
         super.onDestroy()
     }

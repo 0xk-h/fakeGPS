@@ -183,6 +183,28 @@ class MockLocationProvider(context: Context) {
             return mode == AppOpsManager.MODE_ALLOWED
         }
 
+        /**
+         * Removes test providers this app may have left behind, even ones registered by an
+         * earlier process, and leaves fused mock mode. Safe to call at any time.
+         */
+        @SuppressLint("MissingPermission")
+        fun forceReset(context: Context) {
+            val lm = context.getSystemService(LocationManager::class.java) ?: return
+            for (provider in MOCKED_PROVIDERS) {
+                try {
+                    lm.setTestProviderEnabled(provider, false)
+                } catch (_: Exception) {
+                    // Not one of ours, or already gone.
+                }
+                removeQuietly(lm, provider)
+            }
+            try {
+                LocationServices.getFusedLocationProviderClient(context).setMockMode(false)
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not leave fused mock mode", e)
+            }
+        }
+
         private fun removeQuietly(lm: LocationManager, provider: String) {
             try {
                 lm.removeTestProvider(provider)
