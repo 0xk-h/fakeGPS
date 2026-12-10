@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">FakeGPS</string>
+    <string name="notif_channel">Fake location</string>
+    <string name="notif_title">Fake location active</string>
+    <string name="notif_starting">Starting…</string>
+    <string name="stop">Stop</string>
 </resources>
