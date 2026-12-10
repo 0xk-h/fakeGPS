@@ -17,8 +17,23 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // Release signing comes from ~/.gradle/gradle.properties (never from the repo). Without
+    // those properties, release builds are left unsigned, as on CI.
+    val storeFilePath = providers.gradleProperty("FAKEGPS_STORE_FILE").orNull
+    signingConfigs {
+        if (storeFilePath != null) {
+            create("release") {
+                storeFile = file(storeFilePath)
+                storePassword = providers.gradleProperty("FAKEGPS_STORE_PASSWORD").get()
+                keyAlias = providers.gradleProperty("FAKEGPS_KEY_ALIAS").get()
+                keyPassword = providers.gradleProperty("FAKEGPS_KEY_PASSWORD").get()
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
