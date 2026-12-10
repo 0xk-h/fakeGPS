@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
@@ -26,6 +28,11 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -49,6 +56,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.fakegps.app.mock.MockLocationProvider
 import com.fakegps.app.mock.MockLocationService
+import com.fakegps.app.mock.MockMode
 import com.fakegps.app.mock.MockState
 import com.fakegps.app.mock.MockStatus
 import com.fakegps.app.ui.map.OsmMap
@@ -108,20 +116,24 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
         Box(Modifier.fillMaxSize()) {
             OsmMap(
                 modifier = Modifier.fillMaxSize(),
-                selected = vm.selected,
+                selected = if (vm.mode == MockMode.POINT) vm.selected else null,
+                waypoints = if (vm.mode == MockMode.ROUTE) vm.waypoints.toList() else emptyList(),
+                path = if (vm.mode == MockMode.ROUTE) vm.path else emptyList(),
                 live = status.current?.let { GeoPoint(it.latitude, it.longitude) },
                 camera = vm.camera,
                 onTap = vm::onMapTap,
             )
             ControlPanel(
+                vm = vm,
                 status = status,
-                selected = vm.selected,
                 mockAppSelected = mockAppSelected,
                 onSetup = { showSetup = true },
                 onStart = {
-                    val point = vm.selected ?: return@ControlPanel
-                    withLocationPermission {
-                        MockLocationService.startPoint(context, point.latitude, point.longitude)
+                    if (vm.mode == MockMode.POINT) {
+                        val point = vm.selected ?: return@ControlPanel
+                        withLocationPermission {
+                            MockLocationService.startPoint(context, point.latitude, point.longitude)
+                        }
                     }
                 },
                 onStop = { MockLocationService.stop(context) },
@@ -138,8 +150,8 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
 
 @Composable
 private fun ControlPanel(
+    vm: MainViewModel,
     status: MockStatus,
-    selected: GeoPoint?,
     mockAppSelected: Boolean,
     onSetup: () -> Unit,
     onStart: () -> Unit,
@@ -154,12 +166,23 @@ private fun ControlPanel(
                 color = if (status.running) MaterialTheme.colorScheme.primary
                 else MaterialTheme.colorScheme.onSurface,
             )
-            val shown = status.current?.let { GeoPoint(it.latitude, it.longitude) } ?: selected
-            Text(
-                shown?.let { "%.6f, %.6f".format(it.latitude, it.longitude) }
-                    ?: "Tap the map to choose a location",
-                style = MaterialTheme.typography.bodyMedium,
-            )
+
+            if (!status.running) {
+                ModeSelector(vm.mode, vm::changeMode)
+            }
+
+            when {
+                status.running -> status.current?.let {
+                    Text("%.6f, %.6f".format(it.latitude, it.longitude))
+                }
+                vm.mode == MockMode.POINT -> Text(
+                    vm.selected?.let { "%.6f, %.6f".format(it.latitude, it.longitude) }
+                        ?: "Tap the map to choose a location",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                else -> RouteEditor(vm)
+            }
+
             if (!mockAppSelected && !status.running) {
                 AssistChip(
                     onClick = onSetup,
@@ -167,6 +190,7 @@ private fun ControlPanel(
                     leadingIcon = { Icon(Icons.Filled.Warning, null, Modifier.size(18.dp)) },
                 )
             }
+
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 if (status.running) {
                     Button(
@@ -180,7 +204,11 @@ private fun ControlPanel(
                         Text("Stop")
                     }
                 } else {
-                    Button(onClick = onStart, enabled = selected != null) {
+                    val ready = when (vm.mode) {
+                        MockMode.POINT -> vm.selected != null
+                        MockMode.ROUTE -> vm.path.size >= 2
+                    }
+                    Button(onClick = onStart, enabled = ready) {
                         Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Start")
@@ -190,6 +218,42 @@ private fun ControlPanel(
         }
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ModeSelector(mode: MockMode, onChange: (MockMode) -> Unit) {
+    val options = listOf(MockMode.POINT to "Single point", MockMode.ROUTE to "Route")
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, (value, label) ->
+            SegmentedButton(
+                selected = mode == value,
+                onClick = { onChange(value) },
+                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+            ) { Text(label) }
+        }
+    }
+}
+
+@Composable
+private fun RouteEditor(vm: MainViewModel) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            if (vm.waypoints.isEmpty()) "Tap the map to add stops"
+            else "${vm.waypoints.size} stops · ${formatDistance(vm.pathMeters)}",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = vm::undoWaypoint, enabled = vm.waypoints.isNotEmpty()) {
+            Icon(Icons.AutoMirrored.Filled.Undo, "Undo last stop")
+        }
+        IconButton(onClick = vm::clearRoute, enabled = vm.waypoints.isNotEmpty()) {
+            Icon(Icons.Filled.Delete, "Clear route")
+        }
+    }
+}
+
+internal fun formatDistance(meters: Double): String =
+    if (meters < 1000) "%.0f m".format(meters) else "%.2f km".format(meters / 1000)
 
 private fun requiredPermissions(): Array<String> = buildList {
     add(Manifest.permission.ACCESS_FINE_LOCATION)
