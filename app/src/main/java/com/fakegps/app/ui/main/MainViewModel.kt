@@ -10,6 +10,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.fakegps.app.mock.GeoMath
 import com.fakegps.app.mock.MockMode
+import com.fakegps.app.mock.MockState
 import com.fakegps.app.routing.RoadRouter
 import com.fakegps.app.routing.TravelProfile
 import com.fakegps.app.search.Place
@@ -103,6 +104,9 @@ class MainViewModel : ViewModel() {
     }
 
     fun onMapTap(point: GeoPoint) {
+        // The running session uses its own copy of the plan; editing it now would make the
+        // map show a route that is not the one being travelled.
+        if (MockState.status.value.running) return
         when (mode) {
             MockMode.POINT -> selected = point
             MockMode.ROUTE -> {

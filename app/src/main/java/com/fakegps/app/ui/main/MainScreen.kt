@@ -124,13 +124,16 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
         }
     }
 
+    // While running, draw what is being faked even if the planner tab was switched before.
+    val shownMode = if (status.running) status.mode else vm.mode
+
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { _ ->
         Box(Modifier.fillMaxSize()) {
             OsmMap(
                 modifier = Modifier.fillMaxSize(),
-                selected = if (vm.mode == MockMode.POINT) vm.selected else null,
-                waypoints = if (vm.mode == MockMode.ROUTE) vm.waypoints.toList() else emptyList(),
-                path = if (vm.mode == MockMode.ROUTE) vm.path else emptyList(),
+                selected = if (shownMode == MockMode.POINT) vm.selected else null,
+                waypoints = if (shownMode == MockMode.ROUTE) vm.waypoints.toList() else emptyList(),
+                path = if (shownMode == MockMode.ROUTE) vm.path else emptyList(),
                 live = status.current?.let { GeoPoint(it.latitude, it.longitude) },
                 camera = vm.camera,
                 onTap = vm::onMapTap,
