@@ -73,7 +73,7 @@ class MockLocationService : Service() {
             ACTION_START_POINT -> {
                 val lat = intent.getDoubleExtra(EXTRA_LAT, Double.NaN)
                 val lon = intent.getDoubleExtra(EXTRA_LON, Double.NaN)
-                goForeground()
+                if (!goForeground()) return START_NOT_STICKY
                 if (lat.isNaN() || lon.isNaN()) {
                     shutdown("Invalid coordinates")
                 } else {
@@ -83,7 +83,7 @@ class MockLocationService : Service() {
             ACTION_START_ROUTE -> {
                 val route = pendingRoute
                 pendingRoute = null
-                goForeground()
+                if (!goForeground()) return START_NOT_STICKY
                 if (route == null) {
                     shutdown("No route to follow")
                 } else {
@@ -228,11 +228,20 @@ class MockLocationService : Service() {
         super.onDestroy()
     }
 
-    private fun goForeground() {
+    /**
+     * Android 14+ refuses a location foreground service without location permission (for
+     * example if it was revoked after the app checked). Report it instead of crashing.
+     */
+    private fun goForeground(): Boolean = try {
         ServiceCompat.startForeground(
             this, NOTIFICATION_ID, buildNotification(null),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION,
         )
+        true
+    } catch (e: Exception) {
+        Log.e(TAG, "Could not start foreground service", e)
+        shutdown("Location permission is needed to fake the location")
+        false
     }
 
     private fun createChannel() {
