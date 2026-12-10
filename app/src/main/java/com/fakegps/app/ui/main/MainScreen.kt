@@ -143,7 +143,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     // While running, draw what is being faked even if the planner tab was switched before.
     val shownMode = if (status.running) status.mode else vm.mode
 
-    Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { _ ->
+    Scaffold { _ ->
         Box(Modifier.fillMaxSize()) {
             OsmMap(
                 modifier = Modifier.fillMaxSize(),
@@ -167,6 +167,14 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .padding(12.dp),
+            )
+            // Messages sit under the search bar so they never cover the Start/Stop buttons.
+            SnackbarHost(
+                snackbar,
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 84.dp),
             )
             if (fakeStuck && !status.running) {
                 StuckWarning(
