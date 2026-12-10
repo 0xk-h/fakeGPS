@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
@@ -91,6 +92,10 @@ fun OsmMap(
     val visible = rememberUpdatedState(visibleHeight)
     LaunchedEffect(camera?.id) {
         camera?.let {
+            // The same change often resizes the panels (e.g. switching to route mode); let
+            // that layout settle so the visible area below is current.
+            withFrameNanos { }
+            withFrameNanos { }
             // Applied only when moving on purpose, so panel size changes never shift the map.
             mapView.setMapCenterOffset(0, offsetY.value)
             val fit = it.fit
