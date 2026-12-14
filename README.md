@@ -56,7 +56,7 @@ The app shows these steps itself if it is not yet the selected mock location app
 
 On an Android 14 emulator (Pixel 6, Google APIs) with the emulator's real GPS set elsewhere:
 Google Maps showed the fake point, then the real position again after Stop; a 3 km
-road route ran at the chosen speed and held the destination; pause, resume and stop
+road route ran at the chosen speed and held the destination; pause and resume
 worked from the notification; and each failure case in the table above was checked.
 `app/src/androidTest` automates the core checks.
 
