@@ -42,12 +42,14 @@ export PATH=$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
 ANDROID_SERIAL=emulator-5554 ./gradlew connectedDebugAndroidTest  # device tests on one emulator
 ```
 
-Two identical emulators exist: `FakeGPS_Test_1` and `FakeGPS_Test_2` (Pixel 6, Android 14
-Google APIs arm64, 3 GB RAM, 4 cores, host GPU). Running both uses about 8 GB and the Mac
-stays responsive. Start one with
-`emulator -avd FakeGPS_Test_1 -port 5554 -no-boot-anim -no-audio -no-snapshot-save &`
-(use `-port 5556` for the second). Test on `emulator-5554`; set `ANDROID_SERIAL`, or the
-connected tests run on every attached device.
+No FakeGPS emulator is kept on the Mac (the AVDs there belong to other projects; leave
+them alone). Create a temporary one when testing and delete it afterwards:
+`avdmanager create avd -n FakeGPS_Test_1 -k "system-images;android-34;google_apis;arm64-v8a" -d pixel_6`
+(the image is installed; add `hw.ramSize=3072`, `hw.cpu.ncore=4`, `hw.keyboard=yes` to its
+`config.ini`), start it as a background task with
+`emulator -avd FakeGPS_Test_1 -port 5554 -no-boot-anim -no-audio -no-snapshot`, and finish
+with `adb -s emulator-5554 emu kill` and `avdmanager delete avd -n FakeGPS_Test_1`.
+Set `ANDROID_SERIAL=emulator-5554`, or the connected tests run on every attached device.
 
 Useful device checks:
 - `adb emu geo fix <lon> <lat>` sets the emulator's real GPS (send it a few times while an
@@ -72,7 +74,9 @@ and every future release must use the same key or users cannot update in place.
 To publish: bump `versionCode` and `versionName` in `app/build.gradle.kts` and commit, then
 `./gradlew assembleRelease`, copy `app/build/outputs/apk/release/app-release.apk` to
 `FakeGPS-vX.Y.Z.apk`, tag `vX.Y.Z`, and `gh release create vX.Y.Z <apk> --title "FakeGPS X.Y.Z"`
-with release notes and the APK's SHA-256. v1.0.0 is the first release.
+with release notes and the APK's SHA-256. Releases so far: v1.0.0, v1.1.0
+(type-to-confirm Stop, no Stop in the notification). Test the release APK on an emulator,
+including installing it over the previous release, before publishing.
 
 ## Architecture
 
