@@ -93,6 +93,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var mockAppSelected by remember { mutableStateOf(MockLocationProvider.isSelectedMockApp(context)) }
     var showSetup by remember { mutableStateOf(false) }
+    var confirmStop by remember { mutableStateOf(false) }
 
     // The user may have changed Developer options while away from the app.
     var fakeStuck by remember { mutableStateOf(false) }
@@ -233,7 +234,7 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
                 },
                 onPauseToggle = { MockLocationService.setPaused(context, !status.paused) },
                 onSpeedChosen = { MockLocationService.setSpeed(context, vm.speedKmh) },
-                onStop = { MockLocationService.stop(context) },
+                onStop = { confirmStop = true },
                 onReset = {
                     val restored = MockLocationProvider.forceReset(context)
                     if (restored) RollbackGuard.markInactive(context)
@@ -255,6 +256,18 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
     }
 
     if (showSetup) SetupDialog(onDismiss = { showSetup = false })
+    if (confirmStop && status.running) {
+        StopConfirmDialog(
+            onConfirm = {
+                confirmStop = false
+                MockLocationService.stop(context)
+            },
+            onDismiss = { confirmStop = false },
+        )
+    } else if (confirmStop) {
+        // Stopped meanwhile (e.g. from the notification): nothing left to confirm.
+        confirmStop = false
+    }
 }
 
 @Composable

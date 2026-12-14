@@ -23,7 +23,9 @@ fused provider receive the fake position.
   walk) come from the link; the road line is re-created with the free router, so it can
   differ slightly from Google's on some streets. A place becomes a single point.
 - **Search** place names (Nominatim) or type coordinates like `12.9716, 77.5946`.
-- **Safe rollback**: Stop hands location back to the real GPS straight away.
+- **Safe rollback**: Stop hands location back to the real GPS straight away. In the app,
+  Stop first asks you to type *confirm* (like GitHub's delete dialogs) so it is not pressed
+  by accident; any text is accepted. The notification's Stop works immediately.
 
 ## How rollback works
 
