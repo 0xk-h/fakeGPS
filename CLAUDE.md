@@ -84,7 +84,7 @@ app/src/main/java/com/fakegps/app/
 │   ├── MockLocationProvider.kt  test providers (gps + network) + fused mock mode;
 │   │                            start/push/stop, forceReset(), isSelectedMockApp()
 │   ├── MockLocationService.kt   foreground service (type=location), 1 s tick loop,
-│   │                            point + route modes, notification with Pause/Stop
+│   │                            point + route modes, notification with Pause/Resume only
 │   ├── RouteSimulator.kt        pure Kotlin: moves along a polyline by distance;
 │   │                            one-way stops at destination, round trip ping-pongs
 │   ├── RollbackGuard.kt         SharedPreferences flag for crash recovery
@@ -120,13 +120,15 @@ app/src/main/java/com/fakegps/app/
    and pushes it to all providers. When a one-way route finishes, it keeps pushing the
    destination with speed 0 (`MockStatus.arrived = true`) until the user stops.
 5. Control actions (`ACTION_PAUSE`, `ACTION_RESUME`, `ACTION_SET_SPEED`, `ACTION_STOP`)
-   come from the UI or notification buttons.
+   come from the UI or the notification's Pause/Resume button. The notification has
+   no Stop action on purpose: stopping always goes through `StopConfirmDialog`, a
+   GitHub-style "type confirm" dialog that accepts any non-empty text by design.
 
 ### Rollback guarantees (do not break)
 
 | Situation | Handling |
 |---|---|
-| Stop (UI or notification) | `shutdown()` -> `provider.stop()` removes providers, fused mock off |
+| Stop (in-app button, behind StopConfirmDialog) | `shutdown()` -> `provider.stop()` removes providers, fused mock off |
 | Push throws (mock app revoked) | tick catches, `shutdown(error)`; Android then refuses removal, so `stop()` returns false, the flag stays set and the UI shows a stuck warning; `recoverIfNeeded` retries on every app resume |
 | Service destroyed | `onDestroy()` -> `provider.stop()` (idempotent) |
 | Process killed | service is `START_STICKY`; restart arrives with a null intent -> `forceReset()` + stop |

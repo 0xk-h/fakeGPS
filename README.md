@@ -25,7 +25,8 @@ fused provider receive the fake position.
 - **Search** place names (Nominatim) or type coordinates like `12.9716, 77.5946`.
 - **Safe rollback**: Stop hands location back to the real GPS straight away. In the app,
   Stop first asks you to type *confirm* (like GitHub's delete dialogs) so it is not pressed
-  by accident; any text is accepted. The notification's Stop works immediately.
+  by accident; any text is accepted. The notification has no Stop button: tap it to open
+  the app and stop from there.
 
 ## How rollback works
 
@@ -33,7 +34,7 @@ Turning the fake location off must leave other apps exactly as before:
 
 | Situation | What happens |
 |---|---|
-| Stop button / notification Stop | Test providers removed, fused mock mode off: real GPS resumes at once. |
+| Stop button (in the app) | Test providers removed, fused mock mode off: real GPS resumes at once. |
 | Process killed by the system | The service is sticky: Android restarts it about a second later, and it restores the real GPS instead of resuming. |
 | App crash | Same as above: restored within about 2 seconds, without opening the app. |
 | Force stop (Settings › Apps) | Android allows no restart, so the fake location stays until FakeGPS is opened again, which restores the real GPS at once. A phone restart also clears it. |

@@ -3,7 +3,6 @@
     <string name="notif_channel">Fake location</string>
     <string name="notif_title">Fake location active</string>
     <string name="notif_starting">Starting…</string>
-    <string name="stop">Stop</string>
     <string name="pause">Pause</string>
     <string name="resume">Resume</string>
     <string name="notif_arrived">Arrived at destination</string>

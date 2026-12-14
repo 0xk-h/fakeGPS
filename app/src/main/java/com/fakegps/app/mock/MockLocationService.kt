@@ -23,7 +23,7 @@ import kotlin.random.Random
 /**
  * Foreground service that keeps pushing the fake location while it runs.
  *
- * Every way the service ends (Stop button, notification action, error, or the system
+ * Every way the service ends (the app's Stop button, an error, or the system
  * destroying it) goes through [MockLocationProvider.stop], so the real GPS comes back.
  */
 class MockLocationService : Service() {
@@ -263,10 +263,6 @@ class MockLocationService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val stop = PendingIntent.getService(
-            this, 1, Intent(this, MockLocationService::class.java).setAction(ACTION_STOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
         val sim = simulator
         val text = when {
             point == null -> getString(R.string.notif_starting)
@@ -296,7 +292,9 @@ class MockLocationService : Service() {
                 ),
             )
         }
-        return builder.addAction(0, getString(R.string.stop), stop).build()
+        // No Stop action here on purpose: stopping happens in the app, behind the
+        // type-to-confirm dialog. Tapping the notification opens the app.
+        return builder.build()
     }
 
     private fun errorMessage(e: Exception): String = when (e) {
