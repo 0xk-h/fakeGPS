@@ -69,21 +69,29 @@ object GoogleMapsLink {
         var current = url
         repeat(10) {
             if (!isShortLink(current)) return@withContext unwrapConsent(current)
-            val connection = URL(current).openConnection() as HttpURLConnection
-            try {
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = 15_000
-                connection.readTimeout = 15_000
-                connection.setRequestProperty("User-Agent", "FakeGPS-Android")
-                val location = connection.takeIf { it.responseCode in 300..399 }
-                    ?.getHeaderField("Location")
-                    ?: throw java.io.IOException("The short link did not lead to a Google Maps page")
-                current = unwrapConsent(URL(URL(current), location).toString())
-            } finally {
-                connection.disconnect()
+            val location = try {
+                redirectOf(current)
+            } catch (_: java.net.SocketTimeoutException) {
+                redirectOf(current) // one retry: a slow mobile connection often answers the second time
             }
+            current = unwrapConsent(URL(URL(current), location).toString())
         }
         current
+    }
+
+    private fun redirectOf(url: String): String {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 15_000
+            connection.setRequestProperty("User-Agent", "FakeGPS-Android")
+            return connection.takeIf { it.responseCode in 300..399 }
+                ?.getHeaderField("Location")
+                ?: throw java.io.IOException("The short link did not lead to a Google Maps page")
+        } finally {
+            connection.disconnect()
+        }
     }
 
     /** In some regions links pass through consent.google.com?continue=<real link>. */
