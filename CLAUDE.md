@@ -96,9 +96,10 @@ app/src/main/java/com/fakegps/app/
 │   ├── MockPoint.kt, GeoMath.kt haversine, bearing, interpolation, metre offsets
 ├── importing/
 │   ├── GpxParser.kt       SAX parser (trkpt > rtept > wpt), thins to 10,000 points, no XXE
-│   └── GoogleMapsLink.kt  extract/resolve (short links) / parse Google Maps URLs to stops
+│   ├── GoogleMapsLink.kt  extract/resolve (short links) / parse Google Maps URLs to stops
+│   └── GooglePlaceId.kt   place IDs in links: S2 rough position, Google page lookup
 ├── routing/RoadRouter.kt  OSRM at routing.openstreetmap.de (car/bike/foot), polyline6 decode
-├── search/PlaceSearch.kt  Nominatim search + "lat, lon" parsing (no network for coordinates)
+├── search/PlaceSearch.kt  Nominatim + Photon merged, shortened retries, "lat, lon" parsing
 └── ui/
     ├── main/MainScreen.kt     map + search bar + control panel, permissions, snackbars
     ├── main/MainViewModel.kt  mode, pin, waypoints, road path, speed, round trip, search
@@ -163,7 +164,17 @@ provider was really removed; never clear it unconditionally.
   are empty even if the service is still running a route.
 - Android marks mock fixes (`Location.isMock()`); the app does not try to hide this.
 - External services (send user data): `routing.openstreetmap.de`, `nominatim.openstreetmap.org`,
-  OSM tile servers. Requests use the generic User-Agent `FakeGPS-Android`.
+  `photon.komoot.io`, OSM tile servers, and for links `maps.app.goo.gl` / `www.google.com`.
+  Requests use the generic User-Agent `FakeGPS-Android`. Everything must stay free with no
+  API key (owner's requirement; one user at a time). Nominatim allows 1 request/s:
+  `PlaceSearch` spaces its calls 1.1 s apart; keep it that way.
+- Search: `PlaceSearch.search(query, near)` asks Nominatim and Photon, merges (dedupe 50 m),
+  lists places within 50 km of `near` first but otherwise keeps match order (a strict
+  distance sort put "Chennai Beach" above "Marina Beach"). If nothing matches it retries
+  `queryVariants` (name + area, name + city, street + area + city, area + city) and marks
+  those results `approximate` (shown as "Near:").
+- The emulator's real GPS starts in Mountain View; `adb emu geo fix` only takes effect while
+  an app is listening (open Google Maps first), otherwise nearby ranking looks broken.
 
 ### Imports
 
@@ -176,6 +187,12 @@ provider was really removed; never clear it unconditionally.
   older ones use `!1d<lon>!2d<lat>`. Both are parsed in order. `!3e`: 0 car, 1 bike, 2 walk.
   Google's road line is not in links; routes are re-created with OSRM. The resolved link is
   logged under tag `MainViewModel`, which helps when Google changes the format.
+- Small places' share links have no coordinates, only name + address + place ID
+  (`/maps/place/<name, address>/data=!4m2!3m1!1s0x…:0x…`). `MainViewModel.locate` tries:
+  link coordinates; `GooglePlaceId.exactPosition` (Google's page data; answers only about
+  half the time, never rely on it); `PlaceSearch` biased to the ID's S2 position, taking the
+  match closest to it within 15 km (another branch of a chain may share the name); the S2
+  position itself (shops within ~50 m, large areas km off), reported as approximate.
 - Imports zoom with `CameraRequest(fit = points)`; OsmMap waits two frames so panel
   resizes from the mode switch are measured first.
 

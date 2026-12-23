@@ -21,8 +21,15 @@ fused provider receive the fake position.
 - **Import from Google Maps**: in Google Maps tap Share on directions or a place and pick
   FakeGPS, or paste the link into the search bar. Stops and the travel mode (car, bike,
   walk) come from the link; the road line is re-created with the free router, so it can
-  differ slightly from Google's on some streets. A place becomes a single point.
-- **Search** place names (Nominatim) or type coordinates like `12.9716, 77.5946`.
+  differ slightly from Google's on some streets. A place becomes a single point. Small
+  places (shops, restaurants) work too: their links carry only a name and Google's place ID,
+  which FakeGPS turns into a position. If it can only find a nearby spot, it says the
+  position is approximate so you can check the pin.
+- **Search** place names, full addresses (even as Google writes them) or type coordinates
+  like `12.9716, 77.5946`. Typos are tolerated, and places near you are listed first.
+  Results marked *Near:* matched a shortened form of your text and may be close by rather
+  than exact. Nothing found? In Google Maps, long-press the spot, copy the coordinates and
+  paste them.
 - **Safe rollback**: Stop hands location back to the real GPS straight away. In the app,
   Stop first asks you to type *confirm* (like GitHub's delete dialogs) so it is not pressed
   by accident; any text is accepted. The notification has no Stop button: tap it to open
@@ -76,16 +83,20 @@ as the `FakeGPS-debug-apk` artifact.
 ## Cost
 
 Everything is free: no API keys, accounts or paid services. GPX files are read on the phone.
-Google Maps links are read from the link itself (no Google API); routing, place search and
-map tiles use free OpenStreetMap services.
+Google Maps links are read from the link itself (no Google API or key); routing, place
+search and map tiles use free OpenStreetMap services (Nominatim and Photon for search).
+One person using the app stays far inside every service's fair-use limits: the app only
+contacts them when you search, plan a route or import a link, never while a fake location
+runs, and spaces search requests at least a second apart.
 
 ## Limits
 
 - Android flags mock fixes (`Location.isMock()`), so apps that check for mock locations
   can still detect them. FakeGPS does not try to hide this.
 - Road routing and place search send the chosen points or search text to
-  `routing.openstreetmap.de` and `nominatim.openstreetmap.org`; importing a short Google
-  Maps link contacts `maps.app.goo.gl` once to expand it. Turn off *Follow roads*
+  `routing.openstreetmap.de`, `nominatim.openstreetmap.org` and `photon.komoot.io`;
+  importing a Google Maps link contacts `maps.app.goo.gl` to expand it and, for links
+  without coordinates, `www.google.com` for the place's position. Turn off *Follow roads*
   and type coordinates to stay offline (map tiles still download from OpenStreetMap).
 - Minimum Android 8.0 (API 26).
 
@@ -97,6 +108,6 @@ app/src/main/java/com/fakegps/app/
 │               RouteSimulator, RollbackGuard, GeoMath, MockState
 ├── importing/  GpxParser, GoogleMapsLink (share links -> stops, travel mode)
 ├── routing/    RoadRouter (OSRM)
-├── search/     PlaceSearch (Nominatim + coordinate parsing)
+├── search/     PlaceSearch (Nominatim + Photon, shortened retries, coordinate parsing)
 └── ui/         Compose screens, osmdroid map wrapper, theme
 ```
