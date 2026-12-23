@@ -80,6 +80,7 @@ import com.fakegps.app.mock.MockStatus
 import com.fakegps.app.routing.TravelProfile
 import com.fakegps.app.ui.map.OsmMap
 import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import org.osmdroid.util.GeoPoint
@@ -545,8 +546,19 @@ private fun hasLocationPermission(context: Context): Boolean =
 @SuppressLint("MissingPermission")
 private fun centerOnLastKnown(context: Context, vm: MainViewModel) {
     if (MockState.status.value.running) return
-    LocationServices.getFusedLocationProviderClient(context).lastLocation
-        .addOnSuccessListener { loc ->
-            if (loc != null) vm.centerOnUserOnce(GeoPoint(loc.latitude, loc.longitude))
+    val client = LocationServices.getFusedLocationProviderClient(context)
+    client.lastLocation.addOnSuccessListener { loc ->
+        if (loc != null) {
+            vm.centerOnUserOnce(GeoPoint(loc.latitude, loc.longitude))
+        } else {
+            // No cached fix yet (fresh phone, or location just turned on): ask for one once.
+            // Search uses it to prefer nearby places, and links use it for "Your location".
+            client.getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, null)
+                .addOnSuccessListener { fresh ->
+                    if (fresh != null && !MockState.status.value.running) {
+                        vm.centerOnUserOnce(GeoPoint(fresh.latitude, fresh.longitude))
+                    }
+                }
         }
+    }
 }

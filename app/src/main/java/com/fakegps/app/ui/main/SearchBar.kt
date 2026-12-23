@@ -83,7 +83,8 @@ fun SearchBar(
                     items(results) { place ->
                         HorizontalDivider()
                         Text(
-                            place.name,
+                            // Matched a shortened form of the text: may be nearby, not exact.
+                            if (place.approximate) "Near: ${place.name}" else place.name,
                             Modifier
                                 .fillMaxWidth()
                                 .clickable {

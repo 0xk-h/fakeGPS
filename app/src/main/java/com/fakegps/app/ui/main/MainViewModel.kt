@@ -99,8 +99,10 @@ class MainViewModel : ViewModel() {
         searching = true
         searchJob = viewModelScope.launch {
             try {
-                searchResults = PlaceSearch.search(query)
-                if (searchResults.isEmpty()) searchError = "No places found"
+                searchResults = PlaceSearch.search(query, near = searchArea())
+                if (searchResults.isEmpty()) {
+                    searchError = "No places found. Try a shorter name with the area, or paste coordinates."
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -110,6 +112,11 @@ class MainViewModel : ViewModel() {
             }
         }
     }
+
+    /** Where the user is looking, so nearby matches come first. */
+    private fun searchArea(): Pair<Double, Double>? =
+        (selected ?: waypoints.lastOrNull() ?: camera?.point ?: lastRealLocation)
+            ?.let { it.latitude to it.longitude }
 
     /** Moves to the place and uses it as the pin (point mode) or as the next stop (route mode). */
     fun pickPlace(place: Place) {
