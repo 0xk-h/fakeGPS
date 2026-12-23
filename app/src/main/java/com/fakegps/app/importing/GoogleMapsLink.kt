@@ -7,8 +7,17 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLDecoder
 
-/** One stop from a link. A blank stop (no name, no coordinates) is Google's "Your location". */
-data class LinkStop(val name: String?, val latitude: Double?, val longitude: Double?) {
+/**
+ * One stop from a link. A blank stop (no name, no coordinates) is Google's "Your location".
+ * [placeId] is Google's place ID (see [GooglePlaceId]); small places' links often have only
+ * that and a name, no coordinates.
+ */
+data class LinkStop(
+    val name: String?,
+    val latitude: Double?,
+    val longitude: Double?,
+    val placeId: String? = null,
+) {
     val hasCoordinates: Boolean get() = latitude != null && longitude != null
     val isMyLocation: Boolean get() = !hasCoordinates && name.isNullOrBlank()
 }
@@ -106,7 +115,7 @@ object GoogleMapsLink {
             val coords = DATA_PLACE.find(data)?.let { it.groupValues[1].toDouble() to it.groupValues[2].toDouble() }
                 ?: AT_COORDS.find(rawPath)?.let { it.groupValues[1].toDouble() to it.groupValues[2].toDouble() }
                 ?: name?.let(::coordsOf)
-            return MapsLink.Point(LinkStop(name, coords?.first, coords?.second))
+            return MapsLink.Point(LinkStop(name, coords?.first, coords?.second, GooglePlaceId.find(data)))
         }
 
         // Search links and ?q= / ?ll= links.
@@ -114,7 +123,8 @@ object GoogleMapsLink {
             ?: segments.takeIf { it.firstOrNull() == "search" }?.getOrNull(1)?.let(::decode)
         if (!text.isNullOrBlank()) {
             val coords = coordsOf(text.removePrefix("loc:"))
-            return MapsLink.Point(LinkStop(if (coords == null) text else null, coords?.first, coords?.second))
+            val placeId = q["ftid"]?.let(GooglePlaceId::find)
+            return MapsLink.Point(LinkStop(if (coords == null) text else null, coords?.first, coords?.second, placeId))
         }
 
         // Just a map view: use its centre.
@@ -149,6 +159,12 @@ object GoogleMapsLink {
             if (dataCoords.size == named.size) {
                 named.zip(dataCoords).forEach { (indexed, coords) ->
                     stops[indexed.index] = indexed.value.copy(latitude = coords.first, longitude = coords.second)
+                }
+            } else {
+                // No usable coordinates: keep each named stop's place ID (!1s<id>), in order.
+                val ids = GooglePlaceId.findAll(data)
+                if (ids.size == named.size) {
+                    named.zip(ids).forEach { (indexed, id) -> stops[indexed.index] = indexed.value.copy(placeId = id) }
                 }
             }
         }

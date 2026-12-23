@@ -17,6 +17,7 @@ import com.fakegps.app.routing.TravelProfile
 import com.fakegps.app.search.Place
 import com.fakegps.app.search.PlaceSearch
 import com.fakegps.app.importing.GoogleMapsLink
+import com.fakegps.app.importing.GooglePlaceId
 import com.fakegps.app.importing.GpxParser
 import com.fakegps.app.importing.LinkStop
 import com.fakegps.app.importing.MapsLink
@@ -216,14 +217,16 @@ class MainViewModel : ViewModel() {
                 when (val link = GoogleMapsLink.parse(full)
                     ?: throw IOException("This Google Maps link has no place or directions")) {
                     is MapsLink.Point -> {
-                        val point = locate(link.stop)
+                        val (point, approximate) = locate(link.stop)
                         mode = MockMode.POINT
                         selected = point
                         moveCamera(point, 16.0)
-                        importMessage = "Imported place from Google Maps"
+                        importMessage = "Imported place from Google Maps" +
+                            if (approximate) ". Position is approximate: check the pin" else ""
                     }
                     is MapsLink.Route -> {
-                        val stops = link.stops.map { locate(it) }
+                        val located = link.stops.map { locate(it) }
+                        val stops = located.map { it.first }
                         importedName = null
                         mode = MockMode.ROUTE
                         link.profile?.let { profile = it }
@@ -233,7 +236,8 @@ class MainViewModel : ViewModel() {
                         rebuildPath()
                         camera = CameraRequest(stops.first(), 15.0, fit = stops)
                         importMessage = "Imported ${stops.size} stops from Google Maps" +
-                            (link.profile?.let { " (${it.label.lowercase()})" } ?: "")
+                            (link.profile?.let { " (${it.label.lowercase()})" } ?: "") +
+                            if (located.any { it.second }) ". Some stops are approximate: check them" else ""
                     }
                 }
             } catch (e: CancellationException) {
@@ -246,16 +250,54 @@ class MainViewModel : ViewModel() {
         }
     }
 
-    /** Coordinates for a link stop: from the link, else by name lookup, else "Your location". */
-    private suspend fun locate(stop: LinkStop): GeoPoint {
-        if (stop.hasCoordinates) return GeoPoint(stop.latitude!!, stop.longitude!!)
+    /**
+     * Position of a link stop, and whether it is only approximate. Tried in order, all free:
+     * coordinates in the link; Google's page data for the place ID (exact, works only
+     * sometimes); free name search near the place ID's rough position; that rough position.
+     */
+    private suspend fun locate(stop: LinkStop): Pair<GeoPoint, Boolean> {
+        if (stop.hasCoordinates) return GeoPoint(stop.latitude!!, stop.longitude!!) to false
         if (stop.isMyLocation) {
-            return lastRealLocation
+            val here = lastRealLocation
                 ?: throw IOException("the route starts at \"Your location\", which is not known yet")
+            return here to false
         }
-        val place = PlaceSearch.search(stop.name!!).firstOrNull()
-            ?: throw IOException("could not find \"${stop.name}\"")
-        return GeoPoint(place.latitude, place.longitude)
+        val id = stop.placeId
+        val rough = id?.let(GooglePlaceId::approximatePosition)
+        fun nearRough(lat: Double, lon: Double, limit: Double) =
+            rough == null || GeoMath.distanceMeters(lat, lon, rough.first, rough.second) <= limit
+
+        if (id != null) {
+            GooglePlaceId.exactPosition(stop.name, id)
+                ?.takeIf { nearRough(it.first, it.second, MAX_FROM_PLACE_ID_M) }
+                ?.let { return GeoPoint(it.first, it.second) to false }
+        }
+        if (!stop.name.isNullOrBlank()) {
+            val bias = rough ?: lastRealLocation?.let { it.latitude to it.longitude }
+            val results = try {
+                PlaceSearch.search(stop.name, near = bias)
+            } catch (e: IOException) {
+                if (rough == null) throw e else emptyList()
+            }
+            val match = if (rough == null) {
+                results.firstOrNull()
+            } else {
+                // The same name can be another branch elsewhere: take the match closest to
+                // where the place ID says the place is.
+                results.filter { nearRough(it.latitude, it.longitude, MAX_FROM_PLACE_ID_M) }
+                    .minByOrNull { GeoMath.distanceMeters(it.latitude, it.longitude, rough.first, rough.second) }
+            }
+            if (match != null) {
+                val confirmed = rough != null &&
+                    GeoMath.distanceMeters(match.latitude, match.longitude, rough.first, rough.second) <= CONFIRMED_M
+                return GeoPoint(match.latitude, match.longitude) to (match.approximate && !confirmed)
+            }
+        }
+        rough?.let { return GeoPoint(it.first, it.second) to true }
+        throw IOException(
+            "could not find \"${stop.name}\". In Google Maps, long-press the spot, copy its " +
+                "coordinates and paste them here instead"
+        )
     }
 
     fun clearImportMessage() {
@@ -332,6 +374,10 @@ class MainViewModel : ViewModel() {
 
     private companion object {
         const val TAG = "MainViewModel"
+        /** A place ID's rough position can be several km off for large areas such as a beach. */
+        const val MAX_FROM_PLACE_ID_M = 15_000.0
+        /** A name match this close to the place ID's position is taken as the same place. */
+        const val CONFIRMED_M = 300.0
     }
 
     private fun lengthOf(points: List<GeoPoint>): Double =

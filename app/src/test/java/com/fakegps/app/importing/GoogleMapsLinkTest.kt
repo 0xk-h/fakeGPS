@@ -96,7 +96,7 @@ class GoogleMapsLinkTest {
             "https://www.google.com/maps/place/Eiffel+Tower/@48.8583701,2.2919064,17z/" +
                 "data=!3m1!4b1!4m6!3m5!1s0x47e66e2964e34e2d:0x8ddca9ee380ef7e0!8m2!3d48.8583701!4d2.2944813"
         )
-        assertEquals(LinkStop("Eiffel Tower", 48.8583701, 2.2944813), p)
+        assertEquals(LinkStop("Eiffel Tower", 48.8583701, 2.2944813, "0x47e66e2964e34e2d:0x8ddca9ee380ef7e0"), p)
     }
 
     @Test
@@ -119,5 +119,40 @@ class GoogleMapsLinkTest {
         assertFalse(GoogleMapsLink.isGoogleMapsUrl("https://www.google.com/search?q=maps"))
         assertFalse(GoogleMapsLink.isGoogleMapsUrl("https://evil.example/maps/dir/a/b"))
         assertNull(GoogleMapsLink.parse("https://www.google.com/maps/dir/OnlyOne"))
+    }
+
+    @Test
+    fun realSharedSmallPlaceHasOnlyAPlaceId() {
+        // Shared from Google Maps for a small restaurant: name and address, no coordinates.
+        val link = GoogleMapsLink.parse(
+            "https://www.google.com/maps/place/Murugan+Idli+Shop,+2+5,+Gopathy+Narayana+Rd,+T.+Nagar," +
+                "+Chennai,+Tamil+Nadu+600017,+India/data=!4m2!3m1!1s0x3a526656f3050b69:0x944a9f94df8820ee" +
+                "?utm_source=mstt_1&entry=gps"
+        ) as MapsLink.Point
+        assertEquals(null, link.stop.latitude)
+        assertEquals("0x3a526656f3050b69:0x944a9f94df8820ee", link.stop.placeId)
+        assertEquals(
+            "Murugan Idli Shop, 2 5, Gopathy Narayana Rd, T. Nagar, Chennai, Tamil Nadu 600017, India",
+            link.stop.name,
+        )
+    }
+
+    @Test
+    fun queryLinkWithFtidKeepsPlaceId() {
+        val link = GoogleMapsLink.parse(
+            "https://maps.google.com/?q=Murugan+Idli+Shop,+T.+Nagar&ftid=0x3a526656f3050b69:0x944a9f94df8820ee"
+        ) as MapsLink.Point
+        assertEquals("0x3a526656f3050b69:0x944a9f94df8820ee", link.stop.placeId)
+        assertEquals("Murugan Idli Shop, T. Nagar", link.stop.name)
+    }
+
+    @Test
+    fun directionsWithoutCoordinatesKeepEachStopsPlaceId() {
+        val r = GoogleMapsLink.parse(
+            "https://www.google.com/maps/dir/Shop+A,+Chennai/Shop+B,+Chennai/data=!4m8!4m7" +
+                "!1m2!1m1!1s0x3a526656f3050b69:0x944a9f94df8820ee!1m2!1m1!1s0x3a5265ffa1216265:0x47ee704562150916"
+        ) as MapsLink.Route
+        assertEquals("0x3a526656f3050b69:0x944a9f94df8820ee", r.stops[0].placeId)
+        assertEquals("0x3a5265ffa1216265:0x47ee704562150916", r.stops[1].placeId)
     }
 }
