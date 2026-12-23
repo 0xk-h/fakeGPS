@@ -223,6 +223,7 @@ class MainViewModel : ViewModel() {
                         moveCamera(point, 16.0)
                         importMessage = "Imported place from Google Maps" +
                             if (approximate) ". Position is approximate: check the pin" else ""
+                        Log.i(TAG, "Imported place at ${point.latitude}, ${point.longitude} (approximate=$approximate)")
                     }
                     is MapsLink.Route -> {
                         val located = link.stops.map { locate(it) }
@@ -238,12 +239,14 @@ class MainViewModel : ViewModel() {
                         importMessage = "Imported ${stops.size} stops from Google Maps" +
                             (link.profile?.let { " (${it.label.lowercase()})" } ?: "") +
                             if (located.any { it.second }) ". Some stops are approximate: check them" else ""
+                        Log.i(TAG, "Imported ${stops.size} stops (approximate=${located.map { it.second }})")
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 importMessage = "Could not import the link: ${e.message}"
+                Log.w(TAG, "Google Maps link import failed", e)
             } finally {
                 importing = false
             }
