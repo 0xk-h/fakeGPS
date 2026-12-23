@@ -75,7 +75,8 @@ To publish: bump `versionCode` and `versionName` in `app/build.gradle.kts` and c
 `./gradlew assembleRelease`, copy `app/build/outputs/apk/release/app-release.apk` to
 `FakeGPS-vX.Y.Z.apk`, tag `vX.Y.Z`, and `gh release create vX.Y.Z <apk> --title "FakeGPS X.Y.Z"`
 with release notes and the APK's SHA-256. Releases so far: v1.0.0, v1.1.0
-(type-to-confirm Stop, no Stop in the notification). Test the release APK on an emulator,
+(type-to-confirm Stop, no Stop in the notification), v1.2.0 (small places in links and
+search). Test the release APK on an emulator,
 including installing it over the previous release, before publishing.
 
 ## Architecture
